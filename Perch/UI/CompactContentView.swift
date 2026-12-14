@@ -7,6 +7,7 @@ struct CompactContentView: View {
     let layout: IslandScreenLayout
     let activeEvent: IslandEvent?
     let nowPlaying: NowPlayingViewState?
+    let agentSessions: [AgentSession]
     let showIdlePillOnNotchless: Bool
 
     var body: some View {
@@ -41,9 +42,15 @@ struct CompactContentView: View {
 
     @ViewBuilder
     private func notchedLeftWing(for event: IslandEvent) -> some View {
-        if case .nowPlaying = event.kind, let media = nowPlaying {
-            CompactArtworkThumbnail(artwork: media.artwork, size: 17, cornerRadius: 4)
-        } else {
+        switch event.kind {
+        case .nowPlaying where nowPlaying != nil:
+            CompactArtworkThumbnail(artwork: nowPlaying?.artwork, size: 17, cornerRadius: 4)
+        case .agent:
+            let color = primaryAgentAccentColor(fallback: event.priority)
+            Image(systemName: event.kind.symbolName)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(color)
+        default:
             Image(systemName: event.kind.symbolName)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(IslandTheme.accentColor(for: event.priority))
@@ -52,7 +59,8 @@ struct CompactContentView: View {
 
     @ViewBuilder
     private func notchedRightWing(for event: IslandEvent) -> some View {
-        if case let .nowPlaying(_, _, isPlaying) = event.kind {
+        switch event.kind {
+        case let .nowPlaying(_, _, isPlaying):
             if isPlaying {
                 // Static 3-bar icon (zero continuous animation in collapsed state).
                 HStack(alignment: .bottom, spacing: 1.5) {
@@ -66,7 +74,18 @@ struct CompactContentView: View {
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(IslandTheme.secondaryText)
             }
-        } else {
+        case let .agent(sessionCount, _, _, _):
+            let color = primaryAgentAccentColor(fallback: event.priority)
+            if sessionCount > 1 {
+                Text("\(sessionCount)")
+                    .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(color)
+            } else {
+                Circle()
+                    .fill(color)
+                    .frame(width: 6, height: 6)
+            }
+        default:
             Circle()
                 .fill(IslandTheme.accentColor(for: event.priority))
                 .frame(width: 6, height: 6)
@@ -82,7 +101,11 @@ struct CompactContentView: View {
                 } else {
                     Image(systemName: activeEvent.kind.symbolName)
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(IslandTheme.accentColor(for: activeEvent.priority))
+                        .foregroundStyle(
+                            isAgentEvent(activeEvent)
+                                ? primaryAgentAccentColor(fallback: activeEvent.priority)
+                                : IslandTheme.accentColor(for: activeEvent.priority)
+                        )
                 }
 
                 Text(activeEvent.kind.primaryLabel)
@@ -99,23 +122,36 @@ struct CompactContentView: View {
                         .frame(width: 5, height: 5)
                 } else {
                     Circle()
-                        .fill(IslandTheme.accentColor(for: activeEvent.priority))
+                        .fill(
+                            isAgentEvent(activeEvent)
+                                ? primaryAgentAccentColor(fallback: activeEvent.priority)
+                                : IslandTheme.accentColor(for: activeEvent.priority)
+                        )
                         .frame(width: 5, height: 5)
                 }
             }
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if showIdlePillOnNotchless {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 PerchLogoBadge(size: 11, monochrome: true)
-                Text("Perch")
-                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(IslandTheme.secondaryText)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             Color.clear
         }
+    }
+
+    private func isAgentEvent(_ event: IslandEvent) -> Bool {
+        if case .agent = event.kind { return true }
+        return false
+    }
+
+    private func primaryAgentAccentColor(fallback priority: EventPriority) -> Color {
+        if let primary = agentSessions.first {
+            return IslandTheme.accentColor(for: primary.status)
+        }
+        return IslandTheme.accentColor(for: priority)
     }
 }
 

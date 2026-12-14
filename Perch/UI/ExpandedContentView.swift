@@ -5,10 +5,12 @@ struct ExpandedContentView: View {
     let layout: IslandScreenLayout
     let snapshot: IslandStateSnapshot
     let nowPlaying: NowPlayingViewState?
+    let agentSessions: [AgentSession]
     let onTogglePin: () -> Void
     let onOpenSettings: () -> Void
     let onDismissEvent: (String) -> Void
     let onMediaCommand: (MediaCommand) -> Void
+    let onDismissAgentSession: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -22,19 +24,23 @@ struct ExpandedContentView: View {
     }
 
     private var headerBadgeText: String {
-        if case .nowPlaying = snapshot.activeEvent?.kind, let media = nowPlaying {
-            return media.track.shortAppName
+        switch snapshot.activeEvent?.kind {
+        case .nowPlaying:
+            if let media = nowPlaying {
+                return media.track.shortAppName
+            }
+        case .agent:
+            let count = agentSessions.count
+            return count == 1 ? "1 session" : "\(count) sessions"
+        default:
+            break
         }
         return layout.geometryBadgeText
     }
 
     private var headerRow: some View {
         HStack(spacing: 8) {
-            PerchLogoBadge(size: 15)
-
-            Text("Perch")
-                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(IslandTheme.primaryText)
+            PerchLogoBadge(size: 16)
 
             Text(headerBadgeText)
                 .font(.system(size: 10.5, weight: .medium))
@@ -66,22 +72,136 @@ struct ExpandedContentView: View {
     @ViewBuilder
     private var mainBody: some View {
         if let activeEvent = snapshot.activeEvent {
-            if case .nowPlaying = activeEvent.kind, let media = nowPlaying {
-                nowPlayingCard(media)
-            } else {
+            switch activeEvent.kind {
+            case .agent where !agentSessions.isEmpty:
+                agentsCard(agentSessions)
+
+            case .nowPlaying where nowPlaying != nil:
+                if let media = nowPlaying {
+                    VStack(spacing: 8) {
+                        nowPlayingCard(media)
+                        if !agentSessions.isEmpty {
+                            compactAgentsFooter(agentSessions)
+                        }
+                    }
+                }
+
+            default:
                 activeEventCard(activeEvent)
             }
+        } else if !agentSessions.isEmpty {
+            agentsCard(agentSessions)
         } else {
             idleStatusCard
         }
     }
 
+    // MARK: - Coding Agents Multi-Session Card
+
+    private func agentsCard(_ sessions: [AgentSession]) -> some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 6) {
+                ForEach(sessions) { session in
+                    agentSessionRow(session)
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(IslandTheme.surfaceCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(IslandTheme.surfaceCardStroke, lineWidth: 0.5)
+        )
+    }
+
+    private func agentSessionRow(_ session: AgentSession) -> some View {
+        let color = IslandTheme.accentColor(for: session.status)
+
+        return HStack(spacing: 8) {
+            Circle()
+                .fill(color)
+                .frame(width: 7, height: 7)
+
+            Text(session.projectName)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(IslandTheme.primaryText)
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            Text(session.agent.displayName)
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(IslandTheme.tertiaryText)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1.5)
+                .background(Color.white.opacity(0.06), in: Capsule())
+
+            Spacer(minLength: 4)
+
+            Text(session.status.label)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(color)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2.5)
+                .background(color.opacity(0.16), in: Capsule())
+
+            Button {
+                onDismissAgentSession(session.id)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(IslandTheme.tertiaryText)
+                    .frame(width: 18, height: 18)
+                    .background(Color.white.opacity(0.06), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Dismiss session")
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(Color.white.opacity(session.status == .needsInput ? 0.06 : 0.02), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func compactAgentsFooter(_ sessions: [AgentSession]) -> some View {
+        let primary = sessions[0]
+        let color = IslandTheme.accentColor(for: primary.status)
+        let extra = sessions.count > 1 ? " +\(sessions.count - 1)" : ""
+
+        return HStack(spacing: 7) {
+            Circle()
+                .fill(color)
+                .frame(width: 6, height: 6)
+
+            Text("\(primary.agent.displayName) · \(primary.projectName)\(extra)")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(IslandTheme.primaryText)
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            Spacer(minLength: 4)
+
+            Text(primary.status.label)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(color)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(IslandTheme.surfaceCard, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(IslandTheme.surfaceCardStroke, lineWidth: 0.5)
+        )
+    }
+
+    // MARK: - Now Playing Card
+
     private func nowPlayingCard(_ media: NowPlayingViewState) -> some View {
         let track = media.track
 
-        return VStack(spacing: 10) {
+        return VStack(spacing: 8) {
             HStack(spacing: 12) {
-                CompactArtworkThumbnail(artwork: media.artwork, size: 54, cornerRadius: 11)
+                CompactArtworkThumbnail(artwork: media.artwork, size: 50, cornerRadius: 10)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.title)
@@ -145,7 +265,7 @@ struct ExpandedContentView: View {
             )
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.vertical, 9)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .background(IslandTheme.surfaceCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
@@ -173,6 +293,8 @@ struct ExpandedContentView: View {
         .opacity(enabled ? 1.0 : 0.35)
         .help(helpText)
     }
+
+    // MARK: - Generic Notice & Idle Cards
 
     private func activeEventCard(_ event: IslandEvent) -> some View {
         let accent = IslandTheme.accentColor(for: event.priority)
@@ -250,7 +372,7 @@ struct ExpandedContentView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
 
-                Text("No media playing")
+                Text("No active media or coding sessions")
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(IslandTheme.tertiaryText)
                     .lineLimit(1)

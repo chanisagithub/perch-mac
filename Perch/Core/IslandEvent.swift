@@ -4,6 +4,7 @@ import Foundation
 /// Priority order: agent needs input > device/charging events > now playing > idle.
 enum EventPriority: Int, Comparable, Sendable, CaseIterable {
     case idle = 0
+    case agentActivity = 5
     case nowPlaying = 10
     case deviceOrPower = 20
     case agentNeedsInput = 30

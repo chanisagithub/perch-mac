@@ -24,8 +24,21 @@ enum IslandTheme {
             return accentMint
         case .nowPlaying:
             return accentCoral
+        case .agentActivity:
+            return accentAmber
         case .idle:
             return secondaryText
+        }
+    }
+
+    static func accentColor(for status: AgentSessionStatus) -> Color {
+        switch status {
+        case .needsInput:
+            return accentCoral
+        case .working:
+            return accentAmber
+        case .done:
+            return accentMint
         }
     }
 }

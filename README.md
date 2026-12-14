@@ -55,11 +55,23 @@ xcodebuild -project Perch.xcodeproj -scheme Perch -derivedDataPath build/Derived
 - **IslandState** (`Perch/Core/IslandState.swift`): Pure deterministic state machine (`hidden`, `compact`, `peek`, `expanded`) with a priority queue (`agentNeedsInput > deviceOrPower > nowPlaying > idle`) and one-shot expiry scheduling (zero timers at steady state).
 - **Modules** (`Perch/Core/IslandModule.swift`): Unified `IslandModule` protocol with lazy instantiation—disabled modules allocate nothing and run nothing.
 - **Now Playing (M2)** (`Perch/Modules/Media/`): Replaceable `MediaProvider` protocol backed by vendored [ungive/mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) (BSD 3-Clause, compiled into the app bundle by `Scripts/build-mediaremote-adapter.sh`). Runs in event-driven `stream` mode with exponential backoff reconnect (`1s → 30s`), guaranteed child cleanup on quit, off-main-thread ImageIO artwork downscaling (`128 px`, 2-image current/previous cache), and a progress bar timer active strictly while expanded and visibly playing.
+- **Coding Agents (M3)** (`Perch/Modules/Agents/`): Event-driven `Network.framework` (`NWListener`) HTTP server bound strictly to `127.0.0.1` on an ephemeral port, protected by a 256-bit random bearer token stored in `~/Library/Application Support/Perch/agent-listener.json` (`0600`, deleted on quit/stop). Tracks multiple concurrent Claude Code and Codex sessions (`working` / `needs input` / `done` with project folder name only; never forwards, stores, or logs prompts or code).
 - **Settings** (`Perch/UI/SettingsView.swift`, `Perch/Core/SettingsStore.swift`): Lazily allocated `NSWindow` backed by `UserDefaults`, released on close.
+
+## Coding Agent Hooks
+
+- **Claude Code:** Uses async (`"async": true`), non-blocking command hooks in `~/.claude/settings.json` (`UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `Notification`, `Stop`, `StopFailure`, `SessionEnd`) pointing to `~/Library/Application Support/Perch/perch-agent-hook.sh`. When Perch is not running, the script exits `0` immediately (`~6 ms`).
+- **Codex (optional):** Supports Codex's `~/.codex/hooks.json` lifecycle hooks (`UserPromptSubmit`, `PostToolUse`, `PermissionRequest`, `Stop`, `Interrupt`, `SessionEnd`). Note: Codex requires reviewing and trusting user hooks once via `/hooks` inside Codex, and does not emit a dedicated hook event for non-tool interactive prompts outside `PermissionRequest`.
+- Manage via **Perch → Settings → Coding Agents** or CLI:
+  ```bash
+  ./Scripts/manage-claude-hooks.sh preview   claude   # Show diff without modifying
+  ./Scripts/manage-claude-hooks.sh install   claude   # Backup + merge into ~/.claude/settings.json
+  ./Scripts/manage-claude-hooks.sh uninstall claude   # Cleanly remove only Perch entries
+  ```
 
 ## Permissions
 
-- **Milestone 1–2:** None required. Launch at login uses `SMAppService.mainApp` and may show a standard macOS Login Items approval prompt in **System Settings → General → Login Items**.
+- **Milestone 1–3:** None required. Launch at login uses `SMAppService.mainApp` and may show a standard macOS Login Items approval prompt in **System Settings → General → Login Items**.
 
 ## Private or Undocumented APIs
 
@@ -68,10 +80,11 @@ xcodebuild -project Perch.xcodeproj -scheme Perch -derivedDataPath build/Derived
 
 ## Uninstall
 
-1. Disable **Launch at Login** in the Perch menu bar item (or **Settings**), then quit Perch.
-2. Delete the app bundle (`build/` or `/Applications/Perch.app` if copied there).
-3. Remove stored preferences:
+1. Remove coding agent hooks via **Perch → Settings → Coding Agents → Uninstall** (or `./Scripts/manage-claude-hooks.sh uninstall claude`).
+2. Disable **Launch at Login** in the Perch menu bar item (or **Settings**), then quit Perch.
+3. Delete the app bundle (`build/` or `/Applications/Perch.app` if copied there) and `~/Library/Application Support/Perch`.
+4. Remove stored preferences:
    ```bash
    defaults delete com.perch.mac
    ```
-4. *(Optional)* Remove the `Perch Local Dev` certificate from **Keychain Access → login**.
+5. *(Optional)* Remove the `Perch Local Dev` certificate from **Keychain Access → login**.

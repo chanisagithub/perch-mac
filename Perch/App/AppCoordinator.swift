@@ -96,6 +96,9 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         viewModel.onMediaCommand = { [weak self] command in
             self?.dispatchMediaCommand(command)
         }
+        viewModel.onDismissAgentSession = { [weak self] sessionID in
+            self?.dismissAgentSession(id: sessionID)
+        }
 
         registerModules()
 
@@ -118,6 +121,23 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
                     },
                     onHealthChanged: { [weak self] health in
                         self?.viewModel.mediaProviderHealth = health
+                    }
+                )
+            }
+        ))
+
+        moduleHost.register(ModuleDescriptor(
+            id: CodingAgentsModule.moduleID,
+            displayName: "Coding Agents",
+            isEnabled: { $0.enableCodingAgents },
+            makeInstance: { [weak self] in
+                CodingAgentsModule(
+                    server: AgentHookServer(),
+                    onSessionsChanged: { [weak self] sessions in
+                        self?.viewModel.agentSessions = sessions
+                    },
+                    onHealthChanged: { [weak self] health in
+                        self?.viewModel.agentListenerHealth = health
                     }
                 )
             }
@@ -357,6 +377,12 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
             .send(command)
     }
 
+    private func dismissAgentSession(id: String) {
+        moduleHost
+            .runningModule(id: CodingAgentsModule.moduleID, as: CodingAgentsModule.self)?
+            .dismissSession(id: id)
+    }
+
     private func runMediaSelfTest() async -> Bool {
         if let active = moduleHost.runningModule(id: NowPlayingModule.moduleID, as: NowPlayingModule.self) {
             return await active.runSelfTest()
@@ -493,7 +519,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
             }
         )
 
-        let contentSize = NSSize(width: 468, height: 520)
+        let contentSize = NSSize(width: 480, height: 560)
         let hostingView = NSHostingView(rootView: content)
         hostingView.frame = NSRect(origin: .zero, size: contentSize)
         hostingView.autoresizingMask = [.width, .height]

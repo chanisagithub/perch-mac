@@ -11,11 +11,14 @@ final class IslandViewModel {
     var showIdlePillOnNotchless: Bool
     var nowPlaying: NowPlayingViewState?
     var mediaProviderHealth: MediaProviderHealth = .stopped
+    var agentSessions: [AgentSession] = []
+    var agentListenerHealth: AgentListenerHealth = .stopped
 
     var onTogglePin: (@MainActor () -> Void)?
     var onOpenSettings: (@MainActor () -> Void)?
     var onDismissEvent: (@MainActor (String) -> Void)?
     var onMediaCommand: (@MainActor (MediaCommand) -> Void)?
+    var onDismissAgentSession: (@MainActor (String) -> Void)?
 
     init(
         snapshot: IslandStateSnapshot,

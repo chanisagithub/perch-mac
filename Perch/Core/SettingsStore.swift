@@ -37,6 +37,7 @@ final class SettingsStore {
         static let alwaysReduceMotion = "perch.alwaysReduceMotion"
         static let enableNowPlaying = "perch.module.nowPlaying.enabled"
         static let peekOnTrackChange = "perch.module.nowPlaying.peekOnTrackChange"
+        static let enableCodingAgents = "perch.module.agents.enabled"
     }
 
     private let defaults: UserDefaults
@@ -114,6 +115,14 @@ final class SettingsStore {
         }
     }
 
+    var enableCodingAgents: Bool {
+        didSet {
+            guard enableCodingAgents != oldValue else { return }
+            defaults.set(enableCodingAgents, forKey: Key.enableCodingAgents)
+            onChange?()
+        }
+    }
+
     var hoverDelay: TimeInterval {
         Double(hoverDelayMilliseconds) / 1000.0
     }
@@ -168,6 +177,12 @@ final class SettingsStore {
             self.peekOnTrackChange = defaults.bool(forKey: Key.peekOnTrackChange)
         } else {
             self.peekOnTrackChange = true
+        }
+
+        if defaults.object(forKey: Key.enableCodingAgents) != nil {
+            self.enableCodingAgents = defaults.bool(forKey: Key.enableCodingAgents)
+        } else {
+            self.enableCodingAgents = true
         }
     }
 

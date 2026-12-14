@@ -66,6 +66,7 @@ struct IslandRootView: View {
                     layout: layout,
                     activeEvent: model.snapshot.activeEvent,
                     nowPlaying: model.nowPlaying,
+                    agentSessions: model.agentSessions,
                     showIdlePillOnNotchless: model.showIdlePillOnNotchless
                 )
             case .peek:
@@ -79,10 +80,12 @@ struct IslandRootView: View {
                     layout: layout,
                     snapshot: model.snapshot,
                     nowPlaying: model.nowPlaying,
+                    agentSessions: model.agentSessions,
                     onTogglePin: { model.onTogglePin?() },
                     onOpenSettings: { model.onOpenSettings?() },
                     onDismissEvent: { id in model.onDismissEvent?(id) },
-                    onMediaCommand: { command in model.onMediaCommand?(command) }
+                    onMediaCommand: { command in model.onMediaCommand?(command) },
+                    onDismissAgentSession: { id in model.onDismissAgentSession?(id) }
                 )
             }
         }

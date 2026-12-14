@@ -10,6 +10,10 @@ struct SettingsView: View {
     @State private var mediaTestStatus: String?
     @State private var isTestingMedia: Bool = false
 
+    @State private var claudeHooksInstalled: Bool
+    @State private var codexHooksInstalled: Bool
+    @State private var hooksStatusMessage: String?
+
     private let systemHapticsDisabled: Bool
     private let onToggleLaunchAtLogin: @MainActor (Bool) throws -> LaunchAtLoginSnapshot
     private let onPreviewPeek: @MainActor () -> Void
@@ -28,6 +32,8 @@ struct SettingsView: View {
         self.viewModel = viewModel
         self._launchAtLoginEnabled = State(initialValue: initialLaunchAtLogin.isEnabled)
         self._launchAtLoginStatus = State(initialValue: initialLaunchAtLogin.statusLabel)
+        self._claudeHooksInstalled = State(initialValue: AgentHookConfigManager.isInstalled(at: AgentHookConfigManager.defaultClaudeSettingsURL))
+        self._codexHooksInstalled = State(initialValue: AgentHookConfigManager.isInstalled(at: AgentHookConfigManager.defaultCodexHooksURL))
         self.systemHapticsDisabled = systemHapticsDisabled
         self.onToggleLaunchAtLogin = onToggleLaunchAtLogin
         self.onPreviewPeek = onPreviewPeek
@@ -36,6 +42,63 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Section("Coding Agents") {
+                Toggle("Enable Coding Agents listener", isOn: $settings.enableCodingAgents)
+
+                HStack {
+                    Text("Loopback listener")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(settings.enableCodingAgents ? viewModel.agentListenerHealth.label : "Off (not allocated)")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.caption)
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Claude Code hooks")
+                        Text(claudeHooksInstalled ? "Installed in ~/.claude/settings.json" : "Not installed")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if claudeHooksInstalled {
+                        Button("Uninstall") {
+                            uninstallHooks(for: .claudeCode)
+                        }
+                    } else {
+                        Button("Install") {
+                            installHooks(for: .claudeCode)
+                        }
+                    }
+                }
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Codex hooks (optional)")
+                        Text(codexHooksInstalled ? "Installed in ~/.codex/hooks.json — trust via /hooks" : "Not installed (~/.codex/hooks.json)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if codexHooksInstalled {
+                        Button("Uninstall") {
+                            uninstallHooks(for: .codex)
+                        }
+                    } else {
+                        Button("Install") {
+                            installHooks(for: .codex)
+                        }
+                    }
+                }
+
+                if let hooksStatusMessage {
+                    Text(hooksStatusMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section("Now Playing") {
                 Toggle("Enable Now Playing", isOn: $settings.enableNowPlaying)
                 Toggle("Peek briefly on track change", isOn: $settings.peekOnTrackChange)
@@ -152,6 +215,50 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 468, height: 520)
+        .frame(width: 480, height: 560)
+    }
+
+    private func installHooks(for agent: CodingAgentKind) {
+        let url = (agent == .claudeCode)
+            ? AgentHookConfigManager.defaultClaudeSettingsURL
+            : AgentHookConfigManager.defaultCodexHooksURL
+        let events = (agent == .claudeCode)
+            ? AgentHookConfigManager.claudeEvents
+            : AgentHookConfigManager.codexEvents
+
+        do {
+            let result = try AgentHookConfigManager.installHooks(configURL: url, events: events, agent: agent)
+            refreshHookStates()
+            if let backup = result.backupURL {
+                hooksStatusMessage = "Installed \(agent.displayName) hooks (backup: \(backup.lastPathComponent))"
+            } else {
+                hooksStatusMessage = "Installed \(agent.displayName) hooks in \(url.lastPathComponent)"
+            }
+        } catch {
+            hooksStatusMessage = "Install failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func uninstallHooks(for agent: CodingAgentKind) {
+        let url = (agent == .claudeCode)
+            ? AgentHookConfigManager.defaultClaudeSettingsURL
+            : AgentHookConfigManager.defaultCodexHooksURL
+        let otherURL = (agent == .claudeCode)
+            ? AgentHookConfigManager.defaultCodexHooksURL
+            : AgentHookConfigManager.defaultClaudeSettingsURL
+        let removeHelper = !AgentHookConfigManager.isInstalled(at: otherURL)
+
+        do {
+            _ = try AgentHookConfigManager.uninstallHooks(configURL: url, removeHelperScriptIfUnused: removeHelper)
+            refreshHookStates()
+            hooksStatusMessage = "Removed Perch hooks from \(url.lastPathComponent)"
+        } catch {
+            hooksStatusMessage = "Uninstall failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func refreshHookStates() {
+        claudeHooksInstalled = AgentHookConfigManager.isInstalled(at: AgentHookConfigManager.defaultClaudeSettingsURL)
+        codexHooksInstalled = AgentHookConfigManager.isInstalled(at: AgentHookConfigManager.defaultCodexHooksURL)
     }
 }

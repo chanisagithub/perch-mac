@@ -14,8 +14,8 @@ final class SettingsWindowTests: XCTestCase {
             return
         }
 
-        XCTAssertGreaterThanOrEqual(window.frame.width, 468)
-        XCTAssertGreaterThanOrEqual(window.frame.height, 520)
+        XCTAssertGreaterThanOrEqual(window.frame.width, 480)
+        XCTAssertGreaterThanOrEqual(window.frame.height, 560)
         XCTAssertTrue(window.styleMask.contains(.closable))
 
         window.performClose(nil)
@@ -24,7 +24,7 @@ final class SettingsWindowTests: XCTestCase {
         // Re-opening after close should succeed with full dimensions.
         coordinator.openSettings()
         XCTAssertNotNil(coordinator.settingsWindow)
-        XCTAssertGreaterThanOrEqual(coordinator.settingsWindow?.frame.width ?? 0, 468)
+        XCTAssertGreaterThanOrEqual(coordinator.settingsWindow?.frame.width ?? 0, 480)
         coordinator.settingsWindow?.performClose(nil)
         XCTAssertNil(coordinator.settingsWindow)
     }
