@@ -6,13 +6,26 @@ CONFIG="${1:-Release}"
 DERIVED_DATA="${ROOT_DIR}/build/DerivedData"
 PREFERRED_IDENTITY="${PERCH_CODE_SIGN_IDENTITY:-Perch Local Dev}"
 
-if security find-identity -v -p codesigning | grep -Fq "\"${PREFERRED_IDENTITY}\""; then
-  SIGN_IDENTITY="${PREFERRED_IDENTITY}"
-  echo "Signing with persistent local identity: ${SIGN_IDENTITY}"
+VALID_HASHES="$(security find-identity -v -p codesigning | grep -F "\"${PREFERRED_IDENTITY}\"" | awk '{print $2}' || true)"
+HASH_COUNT="$(printf "%s\n" "${VALID_HASHES}" | grep -c . || true)"
+
+if [ "${HASH_COUNT}" -eq 1 ]; then
+  SIGN_IDENTITY="${VALID_HASHES}"
+  echo "Signing with persistent local identity: ${PREFERRED_IDENTITY} (${SIGN_IDENTITY})"
+elif [ "${HASH_COUNT}" -gt 1 ]; then
+  SIGN_IDENTITY="$(printf "%s\n" "${VALID_HASHES}" | head -n1)"
+  echo "Warning: Multiple valid '${PREFERRED_IDENTITY}' certificates found; using ${SIGN_IDENTITY}."
+  echo "         Delete duplicate certificates in Keychain Access → login → My Certificates."
 else
   SIGN_IDENTITY="-"
-  echo "Note: '${PREFERRED_IDENTITY}' not found in keychain; falling back to ad-hoc signing ('-')."
-  echo "      See README.md to create '${PREFERRED_IDENTITY}' so macOS permissions survive rebuilds."
+  if security find-identity -p codesigning | grep -Fq "\"${PREFERRED_IDENTITY}\""; then
+    echo "Note: '${PREFERRED_IDENTITY}' exists in keychain but is not yet trusted for Code Signing."
+    echo "      Open Keychain Access → login → My Certificates → double-click '${PREFERRED_IDENTITY}'"
+    echo "      → expand Trust → set Code Signing to 'Always Trust'."
+  else
+    echo "Note: '${PREFERRED_IDENTITY}' not found in keychain; falling back to ad-hoc signing ('-')."
+  fi
+  echo "      Falling back to ad-hoc signing ('-') for this build."
 fi
 
 xcodebuild \

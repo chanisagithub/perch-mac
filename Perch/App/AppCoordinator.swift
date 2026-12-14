@@ -2,8 +2,28 @@ import AppKit
 import OSLog
 import SwiftUI
 
+/// Dedicated `NSWindow` for Settings with reliable close behavior, `⌘W` / `Esc` shortcuts,
+/// and fixed style mask set before `NSHostingController` attaches.
+@MainActor
+private final class SettingsWindow: NSWindow {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown {
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "w" {
+                performClose(nil)
+                return true
+            }
+            if flags.isEmpty, event.keyCode == 53 { // Escape
+                performClose(nil)
+                return true
+            }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
 /// Central owner connecting `ScreenGeometryMonitor`, `IslandStateMachine`, `IslandWindow`,
-/// `ModuleHost`, `MenuBarController`, and the lazily allocated Settings window.
+/// `HoverTriggerWindow`, `ModuleHost`, `MenuBarController`, and the lazily allocated Settings window.
 @MainActor
 final class AppCoordinator: NSObject, NSWindowDelegate {
     private let settings: SettingsStore
@@ -14,10 +34,13 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
     private var menuBarController: MenuBarController!
 
     private var islandWindow: IslandWindow?
+    private var hoverTriggerWindow: HoverTriggerWindow?
     private var containerView: PassthroughContainerView<IslandRootView>?
     private var settingsWindow: NSWindow?
 
     private var systemReduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    private var lastDisplayPreference: DisplayPreference
+    private var lastHideInFullScreenOnNotchless: Bool
     private var hoverWorkItem: DispatchWorkItem?
     private var deadlineWorkItem: DispatchWorkItem?
     private var isStarted: Bool = false
@@ -25,6 +48,8 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
     override init() {
         let store = SettingsStore()
         self.settings = store
+        self.lastDisplayPreference = store.displayPreference
+        self.lastHideInFullScreenOnNotchless = store.hideInFullScreenOnNotchless
         self.viewModel = IslandViewModel(
             snapshot: IslandStateMachine().snapshot,
             layout: nil,
@@ -109,8 +134,12 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         moduleHost.stopAll()
         geometryMonitor.stop()
 
+        settingsWindow?.delegate = nil
         settingsWindow?.close()
         settingsWindow = nil
+
+        hoverTriggerWindow?.orderOut(nil)
+        hoverTriggerWindow = nil
 
         islandWindow?.orderOut(nil)
         islandWindow = nil
@@ -122,24 +151,34 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
 
     // MARK: - Window & Layout
 
-    private func ensureWindow(frame: CGRect) {
+    private func ensureWindows(for layout: IslandScreenLayout) {
         if let islandWindow {
-            islandWindow.applyScreenFrame(frame)
-            return
+            islandWindow.applyScreenFrame(layout.windowFrame)
+        } else {
+            let panel = IslandWindow(contentRect: layout.windowFrame)
+            let rootView = IslandRootView(model: viewModel)
+            let container = PassthroughContainerView(
+                rootView: rootView,
+                frame: NSRect(origin: .zero, size: layout.windowFrame.size)
+            )
+            container.onHoverChanged = { [weak self] hovering in
+                self?.handleExpandedHoverSignal(hovering)
+            }
+
+            panel.contentView = container
+            panel.orderFrontRegardless()
+
+            self.islandWindow = panel
+            self.containerView = container
         }
 
-        let panel = IslandWindow(contentRect: frame)
-        let rootView = IslandRootView(model: viewModel)
-        let container = PassthroughContainerView(rootView: rootView, frame: NSRect(origin: .zero, size: frame.size))
-        container.onHoverChanged = { [weak self] hovering in
-            self?.handleHoverSignal(hovering)
+        if hoverTriggerWindow == nil {
+            let trigger = HoverTriggerWindow(contentRect: layout.hoverTriggerFrame)
+            trigger.onHoverChanged = { [weak self] hovering in
+                self?.handleCompactHoverSignal(hovering)
+            }
+            self.hoverTriggerWindow = trigger
         }
-
-        panel.contentView = container
-        panel.orderFrontRegardless()
-
-        self.islandWindow = panel
-        self.containerView = container
     }
 
     private func handleLayoutChanged(_ layout: IslandScreenLayout?) {
@@ -148,95 +187,91 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         guard let layout else {
             applyStateMutation { $0.addSuppression(.noScreen, now: Date()) }
             islandWindow?.orderOut(nil)
+            hoverTriggerWindow?.updateTrigger(frame: .zero, active: false)
             return
         }
 
-        ensureWindow(frame: layout.windowFrame)
+        ensureWindows(for: layout)
         applyStateMutation { $0.removeSuppression(.noScreen, now: Date()) }
         syncWindowVisibilityAndTracking()
     }
 
     private func syncWindowVisibilityAndTracking() {
-        guard let layout = viewModel.layout, let islandWindow, let containerView else { return }
+        guard let layout = viewModel.layout,
+              let islandWindow,
+              let containerView,
+              let hoverTriggerWindow else { return }
 
         let snapshot = stateMachine.snapshot
-        let isHidden = snapshot.presentation == .hidden
 
-        if isHidden {
+        switch snapshot.presentation {
+        case .hidden:
             containerView.updateInteractiveArea(interactiveRect: .zero, trackingRect: .zero, isSuppressed: true)
             if islandWindow.isVisible {
                 islandWindow.orderOut(nil)
             }
-            return
-        }
+            hoverTriggerWindow.updateTrigger(frame: layout.hoverTriggerFrame, active: false)
 
-        if !islandWindow.isVisible {
-            islandWindow.orderFrontRegardless()
-        }
+        case .compact, .peek:
+            // Keep IslandWindow completely click-through while collapsed or peeking so every
+            // menu bar item and app window outside the physical notch / pill stays clickable.
+            containerView.updateInteractiveArea(interactiveRect: .zero, trackingRect: .zero, isSuppressed: true)
+            if !islandWindow.isVisible {
+                islandWindow.orderFrontRegardless()
+            }
+            hoverTriggerWindow.updateTrigger(frame: layout.hoverTriggerFrame, active: true)
 
-        let hasActiveEvent = snapshot.activeEvent != nil
-        let islandRect = layout.islandRectInWindow(for: snapshot.presentation, hasActiveEvent: hasActiveEvent)
-        let trackingRect = trackingRect(for: islandRect, presentation: snapshot.presentation)
-        containerView.updateInteractiveArea(
-            interactiveRect: islandRect,
-            trackingRect: trackingRect,
-            isSuppressed: false
-        )
-    }
-
-    private func trackingRect(for islandRect: CGRect, presentation: IslandPresentationState) -> CGRect {
-        guard !islandRect.isEmpty else { return .zero }
-
-        switch presentation {
-        case .hidden:
-            return .zero
-        case .compact:
-            // Slight bottom lip makes approaching the notch smooth without bleeding into side menu items.
-            return CGRect(
-                x: islandRect.minX,
-                y: islandRect.minY - 4,
-                width: islandRect.width,
-                height: islandRect.height + 4
-            )
-        case .peek:
-            return CGRect(
-                x: islandRect.minX - 4,
-                y: islandRect.minY - 6,
-                width: islandRect.width + 8,
-                height: islandRect.height + 6
-            )
         case .expanded:
-            return CGRect(
+            hoverTriggerWindow.updateTrigger(frame: layout.hoverTriggerFrame, active: false)
+            if !islandWindow.isVisible {
+                islandWindow.orderFrontRegardless()
+            }
+            let islandRect = layout.islandRectInWindow(
+                for: .expanded,
+                hasActiveEvent: snapshot.activeEvent != nil
+            )
+            let trackingRect = CGRect(
                 x: islandRect.minX - 10,
                 y: islandRect.minY - 10,
                 width: islandRect.width + 20,
                 height: islandRect.height + 10
+            )
+            containerView.updateInteractiveArea(
+                interactiveRect: islandRect,
+                trackingRect: trackingRect,
+                isSuppressed: false
             )
         }
     }
 
     // MARK: - Hover & State Transitions
 
-    private func handleHoverSignal(_ hovering: Bool) {
+    private func handleCompactHoverSignal(_ hovering: Bool) {
+        cancelHoverWork()
+
+        guard hovering, stateMachine.presentation != .expanded else { return }
+        let delay = settings.hoverDelay
+        let work = DispatchWorkItem { [weak self] in
+            self?.applyStateMutation { $0.setHovering(true, now: Date()) }
+        }
+        hoverWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func handleExpandedHoverSignal(_ hovering: Bool) {
         cancelHoverWork()
 
         if hovering {
-            guard stateMachine.presentation != .expanded else { return }
-            let delay = settings.hoverDelay
-            let work = DispatchWorkItem { [weak self] in
-                self?.applyStateMutation { $0.setHovering(true, now: Date()) }
-            }
-            hoverWorkItem = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
-        } else {
-            guard stateMachine.presentation == .expanded else { return }
-            // Short grace delay prevents abrupt collapse if the cursor briefly brushes the edge.
-            let work = DispatchWorkItem { [weak self] in
-                self?.applyStateMutation { $0.setHovering(false, now: Date()) }
-            }
-            hoverWorkItem = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.14, execute: work)
+            // Cursor re-entered the expanded card before grace delay elapsed; keep open.
+            return
         }
+
+        guard stateMachine.presentation == .expanded else { return }
+        let work = DispatchWorkItem { [weak self] in
+            self?.applyStateMutation { $0.setHovering(false, now: Date()) }
+        }
+        hoverWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14, execute: work)
     }
 
     private func handleSuppression(reason: IslandSuppressionReason, active: Bool) {
@@ -279,7 +314,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
 
     private func performHaptic(_ kind: IslandTransitionEffect.HapticKind) {
         guard settings.enableHaptics else { return }
-        let pattern: NSHapticFeedbackManager.FeedbackPattern = (kind == .expand) ? .alignment : .generic
+        let pattern: NSHapticFeedbackManager.FeedbackPattern = (kind == .expand) ? .levelChange : .generic
         NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
     }
 
@@ -350,9 +385,18 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
     private func handleSettingsChanged() {
         viewModel.showIdlePillOnNotchless = settings.showIdlePillOnNotchless
         syncReduceMotion()
-        geometryMonitor.refreshDisplayState(reason: "settingsChanged")
+
+        let displaySettingsChanged =
+            settings.displayPreference != lastDisplayPreference ||
+            settings.hideInFullScreenOnNotchless != lastHideInFullScreenOnNotchless
+
+        if displaySettingsChanged {
+            lastDisplayPreference = settings.displayPreference
+            lastHideInFullScreenOnNotchless = settings.hideInFullScreenOnNotchless
+            geometryMonitor.refreshDisplayState(reason: "settingsChanged")
+        }
+
         moduleHost.reconcile(with: settings)
-        syncWindowVisibilityAndTracking()
     }
 
     private func syncReduceMotion() {
@@ -368,15 +412,21 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
     }
 
     private func openSettings() {
+        // Collapse an unpinned hover expansion so IslandWindow never competes with Settings.
+        if stateMachine.presentation == .expanded, !stateMachine.isPinnedExpanded {
+            cancelHoverWork()
+            applyStateMutation { $0.setHovering(false, now: Date()) }
+        }
+
         if let existing = settingsWindow {
-            NSApp.activate()
-            existing.makeKeyAndOrderFront(nil)
+            bringSettingsWindowToFront(existing)
             return
         }
 
         let content = SettingsView(
             settings: settings,
             initialLaunchAtLogin: LaunchAtLogin.snapshot(),
+            systemHapticsDisabled: TrackpadHapticsStatus.isSystemHapticsDisabled(),
             onToggleLaunchAtLogin: { enabled in
                 try LaunchAtLogin.setEnabled(enabled)
             },
@@ -386,22 +436,52 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         )
 
         let hosting = NSHostingController(rootView: content)
-        let window = NSWindow(contentViewController: hosting)
+        hosting.sizingOptions = []
+
+        let window = SettingsWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 452, height: 420),
+            styleMask: [.titled, .closable, .miniaturizable],
+            backing: .buffered,
+            defer: false
+        )
         window.title = "Perch Settings"
-        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.contentViewController = hosting
         window.isReleasedWhenClosed = false
+        window.collectionBehavior = [.moveToActiveSpace]
         window.center()
         window.delegate = self
 
         self.settingsWindow = window
+        bringSettingsWindowToFront(window)
+    }
+
+    private func bringSettingsWindowToFront(_ window: NSWindow) {
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        true
     }
 
     func windowWillClose(_ notification: Notification) {
         if let closed = notification.object as? NSWindow, closed === settingsWindow {
             // Release Settings UI immediately when dismissed to keep idle memory footprint low.
+            closed.delegate = nil
             settingsWindow = nil
         }
+    }
+}
+
+private enum TrackpadHapticsStatus {
+    /// One-shot check of macOS trackpad preferences when Settings opens (zero polling).
+    static func isSystemHapticsDisabled() -> Bool {
+        guard let trackpadPrefs = UserDefaults(suiteName: "com.apple.AppleMultitouchTrackpad") else {
+            return false
+        }
+        let forceSuppressed = trackpadPrefs.object(forKey: "ForceSuppressed") as? Int == 1
+        let actuateDetents = trackpadPrefs.object(forKey: "ActuateDetents") as? Int == 0
+        return forceSuppressed || actuateDetents
     }
 }

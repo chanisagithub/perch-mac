@@ -46,6 +46,13 @@ final class ScreenGeometryTests: XCTestCase {
         let compactRect = layout.islandRectInWindow(for: .compact, hasActiveEvent: false)
         XCTAssertEqual(compactRect.maxY, layout.windowFrame.height, accuracy: 0.01)
         XCTAssertEqual(compactRect.midX, layout.windowFrame.width / 2.0, accuracy: 0.01)
+
+        // Collapsed hover sensor must stay strictly inside the hardware notch and never overlap side menu bars.
+        XCTAssertEqual(layout.hoverTriggerFrame.minX, 664, accuracy: 0.01)
+        XCTAssertEqual(layout.hoverTriggerFrame.maxX, 848, accuracy: 0.01)
+        XCTAssertEqual(layout.hoverTriggerFrame.height, 32, accuracy: 0.01)
+        XCTAssertFalse(layout.hoverTriggerFrame.intersects(notchedBuiltIn.auxiliaryTopLeftArea!))
+        XCTAssertFalse(layout.hoverTriggerFrame.intersects(notchedBuiltIn.auxiliaryTopRightArea!))
     }
 
     func testNotchlessScreenProducesCenteredFallbackPill() {

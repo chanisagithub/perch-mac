@@ -121,6 +121,26 @@ struct IslandScreenLayout: Equatable, Sendable {
         return CGRect(x: originX, y: originY, width: targetSize.width, height: targetSize.height)
     }
 
+    /// Exact global screen rect for the collapsed hover sensor.
+    /// On notched displays, stays strictly inside the physical hardware notch bezel
+    /// so zero menu bar items to the left or right are ever covered.
+    var hoverTriggerFrame: CGRect {
+        if hasNotch, let notch = hardwareNotchSize {
+            return CGRect(
+                x: anchorCenterX - (notch.width / 2.0),
+                y: screenFrame.maxY - notch.height,
+                width: notch.width,
+                height: notch.height
+            )
+        }
+        return CGRect(
+            x: anchorCenterX - (compactSize.width / 2.0),
+            y: screenFrame.maxY - compactTopInset - compactSize.height,
+            width: compactSize.width,
+            height: compactSize.height
+        )
+    }
+
     var geometryBadgeText: String {
         if hasNotch, let notch = hardwareNotchSize {
             return "Notch · \(Int(notch.width.rounded()))×\(Int(notch.height.rounded())) pt"
@@ -135,8 +155,8 @@ enum ScreenGeometryCalculator {
     static let fallbackCompactSize = CGSize(width: 148, height: 22)
     static let fallbackCompactTopInset: CGFloat = 2
     static let fallbackExpandedTopInset: CGFloat = 6
-    static let windowHorizontalPadding: CGFloat = 48
-    static let windowBottomPadding: CGFloat = 56
+    static let windowHorizontalPadding: CGFloat = 24
+    static let windowBottomPadding: CGFloat = 34
 
     static func selectScreen(
         from screens: [ScreenDescriptor],

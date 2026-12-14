@@ -15,7 +15,7 @@ final class IslandWindow: NSPanel {
         isFloatingPanel = true
         hidesOnDeactivate = false
         canHide = false
-        becomesKeyOnlyIfNeeded = true
+        becomesKeyOnlyIfNeeded = false
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
@@ -24,6 +24,7 @@ final class IslandWindow: NSPanel {
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
         animationBehavior = .none
+        ignoresMouseEvents = true
 
         // Sit cleanly above the menu bar without blocking system alerts or the screen saver.
         level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)

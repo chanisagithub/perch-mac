@@ -20,11 +20,17 @@ To ensure macOS permissions and login-item state survive rebuilds without `sudo`
    - **Identity Type:** `Self-Signed Root`
    - **Certificate Type:** `Code Signing`
    - **Keychain:** `login`
-4. Click **Create**, then verify with:
+4. Click **Create**.
+5. Trust the certificate for code signing:
+   - In **Keychain Access → login → My Certificates**, ensure only **one** `Perch Local Dev` certificate exists (delete any duplicates).
+   - Double-click **Perch Local Dev**, expand **▸ Trust**, and set **Code Signing** to **Always Trust**.
+   - Close the window and confirm with Touch ID or your password.
+6. Verify with:
    ```bash
    security find-identity -v -p codesigning
    ```
-5. Optionally save `PERCH_CODE_SIGN_IDENTITY = Perch Local Dev` in `Config/LocalSigning.xcconfig` (gitignored) so direct Xcode builds also use it automatically.
+   You should see `1 valid identities found` listing `"Perch Local Dev"`.
+7. Optionally save `PERCH_CODE_SIGN_IDENTITY = Perch Local Dev` in `Config/LocalSigning.xcconfig` (gitignored) so direct Xcode builds also use it automatically.
 
 ## Build & Run
 
