@@ -15,6 +15,9 @@ final class IslandViewModel {
     var agentListenerHealth: AgentListenerHealth = .stopped
     var battery: BatterySnapshot?
     var volume: VolumeSnapshot?
+    var activeLyric: ActiveLyric?
+    var weatherStatus: WeatherStatus = .off
+    var temperatureUnit: TemperatureUnit = .celsius
 
     var onTogglePin: (@MainActor () -> Void)?
     var onOpenSettings: (@MainActor () -> Void)?

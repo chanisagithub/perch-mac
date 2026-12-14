@@ -41,6 +41,10 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
     private var systemReduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     private var lastDisplayPreference: DisplayPreference
     private var lastHideInFullScreenOnNotchless: Bool
+    private var lastWeatherUseCurrentLocation: Bool
+    private var lastWeatherCity: String
+    private var lastBottomCornerRadius: Int
+    private var lastPresentation: IslandPresentationState = .compact
     private var hoverWorkItem: DispatchWorkItem?
     private var deadlineWorkItem: DispatchWorkItem?
     private var isStarted: Bool = false
@@ -50,12 +54,16 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         self.settings = store
         self.lastDisplayPreference = store.displayPreference
         self.lastHideInFullScreenOnNotchless = store.hideInFullScreenOnNotchless
+        self.lastWeatherUseCurrentLocation = store.weatherUseCurrentLocation
+        self.lastWeatherCity = store.weatherCity
+        self.lastBottomCornerRadius = store.bottomCornerRadius
         self.viewModel = IslandViewModel(
             snapshot: IslandStateMachine().snapshot,
             layout: nil,
             reduceMotion: store.alwaysReduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
             showIdlePillOnNotchless: store.showIdlePillOnNotchless
         )
+        self.viewModel.temperatureUnit = store.weatherTemperatureUnit
         super.init()
 
         self.moduleHost = ModuleHost { [weak self] moduleID, action in
@@ -118,6 +126,9 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
                     peekOnTrackChange: { [weak self] in self?.settings.peekOnTrackChange ?? true },
                     onViewStateChanged: { [weak self] mediaState in
                         self?.viewModel.nowPlaying = mediaState
+                        self?.moduleHost
+                            .runningModule(id: LyricsModule.moduleID, as: LyricsModule.self)?
+                            .handleNowPlayingChanged(mediaState)
                     },
                     onHealthChanged: { [weak self] health in
                         self?.viewModel.mediaProviderHealth = health
@@ -156,6 +167,45 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
                     onVolumeChanged: { [weak self] volume in
                         self?.viewModel.volume = volume
                     }
+                )
+            }
+        ))
+
+        moduleHost.register(ModuleDescriptor(
+            id: LyricsModule.moduleID,
+            displayName: "Synced Lyrics",
+            isEnabled: { $0.enableLyrics },
+            makeInstance: { [weak self] in
+                LyricsModule(
+                    onActiveLyricChanged: { [weak self] lyric in
+                        self?.viewModel.activeLyric = lyric
+                    }
+                )
+            }
+        ))
+
+        moduleHost.register(ModuleDescriptor(
+            id: WeatherModule.moduleID,
+            displayName: "Weather",
+            isEnabled: { $0.enableWeather },
+            makeInstance: { [weak self] in
+                let store = self?.settings ?? SettingsStore()
+                return WeatherModule(
+                    settings: store,
+                    onStatusChanged: { [weak self] status in
+                        self?.viewModel.weatherStatus = status
+                    }
+                )
+            }
+        ))
+
+        moduleHost.register(ModuleDescriptor(
+            id: RoundedCornersModule.moduleID,
+            displayName: "Rounded Bottom Corners",
+            isEnabled: { $0.enableRoundedBottomCorners },
+            makeInstance: { [weak self] in
+                RoundedCornersModule(
+                    radiusProvider: { [weak self] in CGFloat(self?.settings.bottomCornerRadius ?? 12) }
                 )
             }
         ))
@@ -362,10 +412,18 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         let now = Date()
         let effect = mutate(&stateMachine)
         let snapshot = stateMachine.snapshot
+        let previousPresentation = lastPresentation
+        lastPresentation = snapshot.presentation
         viewModel.snapshot = snapshot
 
         if effect.presentationChanged || effect.activeEventChanged {
             syncWindowVisibilityAndTracking()
+        }
+
+        if snapshot.presentation == .expanded, previousPresentation != .expanded {
+            moduleHost
+                .runningModule(id: WeatherModule.moduleID, as: WeatherModule.self)?
+                .handleIslandViewed()
         }
 
         syncModuleVisibility()
@@ -386,6 +444,12 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         moduleHost
             .runningModule(id: NowPlayingModule.moduleID, as: NowPlayingModule.self)?
             .setProgressVisible(progressVisible)
+
+        let hideCorners = snapshot.suppressionReasons.contains(.systemAsleep)
+            || snapshot.suppressionReasons.contains(.screenLocked)
+        moduleHost
+            .runningModule(id: RoundedCornersModule.moduleID, as: RoundedCornersModule.self)?
+            .setSuppressed(hideCorners)
     }
 
     private func dispatchMediaCommand(_ command: MediaCommand) {
@@ -480,6 +544,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
 
     private func handleSettingsChanged() {
         viewModel.showIdlePillOnNotchless = settings.showIdlePillOnNotchless
+        viewModel.temperatureUnit = settings.weatherTemperatureUnit
         syncReduceMotion()
 
         let displaySettingsChanged =
@@ -492,7 +557,31 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
             geometryMonitor.refreshDisplayState(reason: "settingsChanged")
         }
 
+        let weatherConfigChanged =
+            settings.weatherUseCurrentLocation != lastWeatherUseCurrentLocation ||
+            settings.weatherCity != lastWeatherCity
+        if weatherConfigChanged {
+            lastWeatherUseCurrentLocation = settings.weatherUseCurrentLocation
+            lastWeatherCity = settings.weatherCity
+        }
+
+        let cornerRadiusChanged = settings.bottomCornerRadius != lastBottomCornerRadius
+        if cornerRadiusChanged {
+            lastBottomCornerRadius = settings.bottomCornerRadius
+        }
+
         moduleHost.reconcile(with: settings)
+
+        if let lyrics = moduleHost.runningModule(id: LyricsModule.moduleID, as: LyricsModule.self) {
+            lyrics.handleNowPlayingChanged(viewModel.nowPlaying)
+        }
+        if weatherConfigChanged {
+            moduleHost.runningModule(id: WeatherModule.moduleID, as: WeatherModule.self)?.handleConfigurationChanged()
+        }
+        if cornerRadiusChanged {
+            moduleHost.runningModule(id: RoundedCornersModule.moduleID, as: RoundedCornersModule.self)?.rebuildCorners()
+        }
+
         syncModuleVisibility()
     }
 

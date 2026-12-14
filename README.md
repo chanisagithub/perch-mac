@@ -57,6 +57,11 @@ xcodebuild -project Perch.xcodeproj -scheme Perch -derivedDataPath build/Derived
 - **Now Playing (M2)** (`Perch/Modules/Media/`): Replaceable `MediaProvider` protocol backed by vendored [ungive/mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) (BSD 3-Clause, compiled into the app bundle by `Scripts/build-mediaremote-adapter.sh`). Runs in event-driven `stream` mode with exponential backoff reconnect (`1s → 30s`), guaranteed child cleanup on quit, off-main-thread ImageIO artwork downscaling (`128 px`, 2-image current/previous cache), and a progress bar timer active strictly while expanded and visibly playing.
 - **Coding Agents (M3)** (`Perch/Modules/Agents/`): Event-driven `Network.framework` (`NWListener`) HTTP server bound strictly to `127.0.0.1` on an ephemeral port, protected by a 256-bit random bearer token stored in `~/Library/Application Support/Perch/agent-listener.json` (`0600`, deleted on quit/stop). Tracks multiple concurrent Claude Code and Codex sessions (`working` / `needs input` / `done` with project folder name only; never forwards, stores, or logs prompts or code).
 - **Power & Devices (M4)** (`Perch/Modules/PowerDevices/`): Event-driven battery and charging notifications via public IOKit (`IOPSNotificationCreateRunLoopSource`), plus Bluetooth/AirPods output connection notices and live volume/mute peeks via public CoreAudio (`AudioObjectAddPropertyListenerBlock`)—zero polling and zero Bluetooth permission prompts. AirPods battery was evaluated on macOS 27.2 and intentionally omitted (no battery keys in `Bluetooth.plist`/`ioreg`/`IOPSCopyPowerSourcesInfo`, and private `IOBluetoothDevice` selectors require a Bluetooth prompt and could not be verified reliably).
+- **Extras (M5, all off by default)** (`Perch/Modules/Extras/`):
+  - **Line-synced lyrics (LRCLIB):** Fetches once per track off the main thread from `https://lrclib.net/api/get` sending track metadata only (`track_name`, `artist_name`, optional `album_name`/`duration`), cached on disk in `~/Library/Caches/com.perch.mac/lyrics/`. Reuses Now Playing's visibility-gated expanded progress tick (zero extra timers).
+  - **Weather (Open-Meteo):** Fetches off the main thread from `https://api.open-meteo.com`, cached in `~/Library/Caches/com.perch.mac/weather.json`, refreshed at most once every 30 minutes and **only when viewed**. Supports manual city name (zero permissions) or opt-in Current Location via CoreLocation.
+  - **Rounded bottom screen corners:** Static click-through `CAShapeLayer` corner masks on connected displays; zero windows allocated when off.
+  - **Focus status (omitted):** Checked on macOS 27.2.1 under local self-signed builds — `INFocusStatusCenter` requires restricted Apple capabilities/entitlements backed by an Apple Developer provisioning profile, and `~/Library/DoNotDisturb/DB/` requires Full Disk Access (`Operation not permitted`). Omitted to keep local signing clean and least-privilege.
 - **Settings** (`Perch/UI/SettingsView.swift`, `Perch/Core/SettingsStore.swift`): Lazily allocated `NSWindow` backed by `UserDefaults`, released on close.
 
 ## Coding Agent Hooks
@@ -72,7 +77,14 @@ xcodebuild -project Perch.xcodeproj -scheme Perch -derivedDataPath build/Derived
 
 ## Permissions
 
-- **Milestone 1–4:** None required. Launch at login uses `SMAppService.mainApp` and may show a standard macOS Login Items approval prompt in **System Settings → General → Login Items**.
+- **Core features (M1–M4):** None required. Launch at login uses `SMAppService.mainApp` and may show a standard macOS Login Items approval prompt in **System Settings → General → Login Items**.
+- **Weather with Current Location (M5, optional & off by default):** Requests `Location Services` (`When In Use`) only if you turn on **Weather** and enable **Use current location**. If refused, Perch continues working cleanly using manual city names.
+
+## Outbound Network Requests
+
+Perch makes **zero** outbound requests unless you explicitly enable M5 extras:
+- **Synced Lyrics (off by default):** `https://lrclib.net/api/get` (track metadata only).
+- **Weather (off by default):** `https://api.open-meteo.com/v1/forecast` (and `https://geocoding-api.open-meteo.com/v1/search` when resolving a manual city name).
 
 ## Private or Undocumented APIs
 
@@ -83,7 +95,7 @@ xcodebuild -project Perch.xcodeproj -scheme Perch -derivedDataPath build/Derived
 
 1. Remove coding agent hooks via **Perch → Settings → Coding Agents → Uninstall** (or `./Scripts/manage-claude-hooks.sh uninstall claude`).
 2. Disable **Launch at Login** in the Perch menu bar item (or **Settings**), then quit Perch.
-3. Delete the app bundle (`build/` or `/Applications/Perch.app` if copied there) and `~/Library/Application Support/Perch`.
+3. Delete the app bundle (`build/` or `/Applications/Perch.app` if copied there), `~/Library/Application Support/Perch`, and `~/Library/Caches/com.perch.mac`.
 4. Remove stored preferences:
    ```bash
    defaults delete com.perch.mac

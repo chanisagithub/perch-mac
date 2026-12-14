@@ -40,6 +40,13 @@ final class SettingsStore {
         static let enableCodingAgents = "perch.module.agents.enabled"
         static let enablePowerAndDevices = "perch.module.powerDevices.enabled"
         static let showVolumePeek = "perch.module.powerDevices.volumePeek"
+        static let enableLyrics = "perch.extras.lyrics.enabled"
+        static let enableWeather = "perch.extras.weather.enabled"
+        static let weatherUseCurrentLocation = "perch.extras.weather.useCurrentLocation"
+        static let weatherCity = "perch.extras.weather.city"
+        static let weatherTemperatureUnit = "perch.extras.weather.unit"
+        static let enableRoundedBottomCorners = "perch.extras.roundedCorners.enabled"
+        static let bottomCornerRadius = "perch.extras.roundedCorners.radius"
     }
 
     private let defaults: UserDefaults
@@ -141,6 +148,69 @@ final class SettingsStore {
         }
     }
 
+    // MARK: - M5 Extras (all off by default)
+
+    var enableLyrics: Bool {
+        didSet {
+            guard enableLyrics != oldValue else { return }
+            defaults.set(enableLyrics, forKey: Key.enableLyrics)
+            onChange?()
+        }
+    }
+
+    var enableWeather: Bool {
+        didSet {
+            guard enableWeather != oldValue else { return }
+            defaults.set(enableWeather, forKey: Key.enableWeather)
+            onChange?()
+        }
+    }
+
+    var weatherUseCurrentLocation: Bool {
+        didSet {
+            guard weatherUseCurrentLocation != oldValue else { return }
+            defaults.set(weatherUseCurrentLocation, forKey: Key.weatherUseCurrentLocation)
+            onChange?()
+        }
+    }
+
+    var weatherCity: String {
+        didSet {
+            guard weatherCity != oldValue else { return }
+            defaults.set(weatherCity, forKey: Key.weatherCity)
+            onChange?()
+        }
+    }
+
+    var weatherTemperatureUnit: TemperatureUnit {
+        didSet {
+            guard weatherTemperatureUnit != oldValue else { return }
+            defaults.set(weatherTemperatureUnit.rawValue, forKey: Key.weatherTemperatureUnit)
+            onChange?()
+        }
+    }
+
+    var enableRoundedBottomCorners: Bool {
+        didSet {
+            guard enableRoundedBottomCorners != oldValue else { return }
+            defaults.set(enableRoundedBottomCorners, forKey: Key.enableRoundedBottomCorners)
+            onChange?()
+        }
+    }
+
+    var bottomCornerRadius: Int {
+        didSet {
+            let clamped = min(max(bottomCornerRadius, 8), 20)
+            if bottomCornerRadius != clamped {
+                bottomCornerRadius = clamped
+                return
+            }
+            guard bottomCornerRadius != oldValue else { return }
+            defaults.set(bottomCornerRadius, forKey: Key.bottomCornerRadius)
+            onChange?()
+        }
+    }
+
     var hoverDelay: TimeInterval {
         Double(hoverDelayMilliseconds) / 1000.0
     }
@@ -213,6 +283,23 @@ final class SettingsStore {
             self.showVolumePeek = defaults.bool(forKey: Key.showVolumePeek)
         } else {
             self.showVolumePeek = true
+        }
+
+        self.enableLyrics = defaults.object(forKey: Key.enableLyrics) != nil ? defaults.bool(forKey: Key.enableLyrics) : false
+        self.enableWeather = defaults.object(forKey: Key.enableWeather) != nil ? defaults.bool(forKey: Key.enableWeather) : false
+        self.weatherUseCurrentLocation = defaults.object(forKey: Key.weatherUseCurrentLocation) != nil ? defaults.bool(forKey: Key.weatherUseCurrentLocation) : false
+        self.weatherCity = defaults.string(forKey: Key.weatherCity) ?? ""
+        if let unitRaw = defaults.string(forKey: Key.weatherTemperatureUnit),
+           let unit = TemperatureUnit(rawValue: unitRaw) {
+            self.weatherTemperatureUnit = unit
+        } else {
+            self.weatherTemperatureUnit = .celsius
+        }
+        self.enableRoundedBottomCorners = defaults.object(forKey: Key.enableRoundedBottomCorners) != nil ? defaults.bool(forKey: Key.enableRoundedBottomCorners) : false
+        if defaults.object(forKey: Key.bottomCornerRadius) != nil {
+            self.bottomCornerRadius = min(max(defaults.integer(forKey: Key.bottomCornerRadius), 8), 20)
+        } else {
+            self.bottomCornerRadius = 12
         }
     }
 

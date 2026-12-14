@@ -8,6 +8,9 @@ struct ExpandedContentView: View {
     let agentSessions: [AgentSession]
     let battery: BatterySnapshot?
     let volume: VolumeSnapshot?
+    let activeLyric: ActiveLyric?
+    let weatherStatus: WeatherStatus
+    let temperatureUnit: TemperatureUnit
     let onTogglePin: () -> Void
     let onOpenSettings: () -> Void
     let onDismissEvent: (String) -> Void
@@ -62,6 +65,10 @@ struct ExpandedContentView: View {
 
             Spacer(minLength: 6)
 
+            if case let .ready(weather) = weatherStatus {
+                weatherHeaderBadge(weather)
+            }
+
             if let battery {
                 batteryHeaderBadge(battery)
             }
@@ -80,6 +87,20 @@ struct ExpandedContentView: View {
                 action: onOpenSettings
             )
         }
+    }
+
+    private func weatherHeaderBadge(_ weather: WeatherSnapshot) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: weather.condition.symbolName)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(IslandTheme.accentAmber)
+            Text(temperatureUnit.format(weather.temperatureC))
+                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(IslandTheme.secondaryText)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(IslandTheme.surfaceCard, in: Capsule())
     }
 
     private func batteryHeaderBadge(_ battery: BatterySnapshot) -> some View {
@@ -302,6 +323,16 @@ struct ExpandedContentView: View {
                     onMediaCommand(.seek(seconds))
                 }
             )
+
+            if let activeLyric {
+                Text(activeLyric.current.text)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(IslandTheme.primaryText.opacity(0.88))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 1)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
@@ -514,11 +545,19 @@ struct ExpandedContentView: View {
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(IslandTheme.primaryText)
 
-                Text(layout.displayName)
-                    .font(.system(size: 11.5, weight: .regular))
-                    .foregroundStyle(IslandTheme.secondaryText)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                if case let .ready(weather) = weatherStatus {
+                    Text("\(weather.locationName) · \(weather.condition.label) · \(temperatureUnit.format(weather.temperatureC))")
+                        .font(.system(size: 11.5, weight: .regular))
+                        .foregroundStyle(IslandTheme.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                } else {
+                    Text(layout.displayName)
+                        .font(.system(size: 11.5, weight: .regular))
+                        .foregroundStyle(IslandTheme.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
 
                 Text("No active media or coding sessions")
                     .font(.system(size: 10.5, weight: .medium))

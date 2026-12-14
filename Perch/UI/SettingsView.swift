@@ -154,6 +154,67 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Extras (Off by Default)") {
+                Toggle("Line-synced lyrics (LRCLIB)", isOn: $settings.enableLyrics)
+                if settings.enableLyrics {
+                    Text("Fetches once per track and caches locally. Sends track metadata only.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Toggle("Weather (Open-Meteo)", isOn: $settings.enableWeather)
+                if settings.enableWeather {
+                    Toggle("Use current location", isOn: $settings.weatherUseCurrentLocation)
+                    if !settings.weatherUseCurrentLocation {
+                        TextField("City (e.g. Colombo, London)", text: $settings.weatherCity)
+                    }
+                    Picker("Units", selection: $settings.weatherTemperatureUnit) {
+                        ForEach(TemperatureUnit.allCases) { unit in
+                            Text(unit.label).tag(unit)
+                        }
+                    }
+                    HStack {
+                        Text("Weather status")
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(viewModel.weatherStatus.statusLine)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    .font(.caption)
+                }
+
+                Toggle("Rounded bottom screen corners", isOn: $settings.enableRoundedBottomCorners)
+                if settings.enableRoundedBottomCorners {
+                    HStack {
+                        Text("Corner radius")
+                        Spacer()
+                        Slider(
+                            value: Binding(
+                                get: { Double(settings.bottomCornerRadius) },
+                                set: { settings.bottomCornerRadius = Int($0.rounded()) }
+                            ),
+                            in: 8...20,
+                            step: 1
+                        )
+                        .frame(width: 150)
+                        Text("\(settings.bottomCornerRadius) pt")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .frame(width: 44, alignment: .trailing)
+                    }
+                }
+
+                HStack {
+                    Text("Focus status")
+                    Spacer()
+                    Text("Unavailable (needs Apple provisioning profile)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section("Display") {
                 Picker("Island display", selection: $settings.displayPreference) {
                     ForEach(DisplayPreference.allCases) { option in
