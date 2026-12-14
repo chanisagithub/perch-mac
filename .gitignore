@@ -1,0 +1,21 @@
+# Xcode & Build Artifacts
+build/
+DerivedData/
+*.xcarchive
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Xcode user state
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+
+# Local machine signing override
+Config/LocalSigning.xcconfig
+
+# macOS metadata
+.DS_Store
+*.swp
+*~

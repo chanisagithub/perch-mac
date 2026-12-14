@@ -1,0 +1,521 @@
+import AppKit
+import CoreGraphics
+import Foundation
+import OSLog
+
+/// Pure value representation of an `NSScreen` for deterministic geometry calculations and tests.
+struct ScreenDescriptor: Equatable, Sendable {
+    let displayID: CGDirectDisplayID
+    let localizedName: String
+    let frame: CGRect
+    let visibleFrame: CGRect
+    let safeAreaTop: CGFloat
+    let auxiliaryTopLeftArea: CGRect?
+    let auxiliaryTopRightArea: CGRect?
+    let isBuiltIn: Bool
+    let isPrimary: Bool
+    let backingScaleFactor: CGFloat
+
+    @MainActor
+    init(screen: NSScreen, isPrimary: Bool) {
+        let number = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+        self.displayID = CGDirectDisplayID(number)
+        self.localizedName = screen.localizedName
+        self.frame = screen.frame
+        self.visibleFrame = screen.visibleFrame
+        self.safeAreaTop = screen.safeAreaInsets.top
+        self.auxiliaryTopLeftArea = screen.auxiliaryTopLeftArea
+        self.auxiliaryTopRightArea = screen.auxiliaryTopRightArea
+        self.isBuiltIn = CGDisplayIsBuiltin(self.displayID) != 0
+        self.isPrimary = isPrimary
+        self.backingScaleFactor = screen.backingScaleFactor
+    }
+
+    init(
+        displayID: CGDirectDisplayID,
+        localizedName: String,
+        frame: CGRect,
+        visibleFrame: CGRect,
+        safeAreaTop: CGFloat,
+        auxiliaryTopLeftArea: CGRect?,
+        auxiliaryTopRightArea: CGRect?,
+        isBuiltIn: Bool,
+        isPrimary: Bool,
+        backingScaleFactor: CGFloat = 2.0
+    ) {
+        self.displayID = displayID
+        self.localizedName = localizedName
+        self.frame = frame
+        self.visibleFrame = visibleFrame
+        self.safeAreaTop = safeAreaTop
+        self.auxiliaryTopLeftArea = auxiliaryTopLeftArea
+        self.auxiliaryTopRightArea = auxiliaryTopRightArea
+        self.isBuiltIn = isBuiltIn
+        self.isPrimary = isPrimary
+        self.backingScaleFactor = backingScaleFactor
+    }
+}
+
+/// Resolved metrics for the fixed-size transparent `IslandWindow` and all presentation shapes.
+struct IslandScreenLayout: Equatable, Sendable {
+    let displayID: CGDirectDisplayID
+    let displayName: String
+    let hasNotch: Bool
+    let screenFrame: CGRect
+    let anchorCenterX: CGFloat
+    let hardwareNotchSize: CGSize?
+    let compactSize: CGSize
+    let compactTopInset: CGFloat
+    let peekSize: CGSize
+    let peekTopInset: CGFloat
+    let expandedSize: CGSize
+    let expandedTopInset: CGFloat
+    let windowFrame: CGRect
+
+    /// Horizontal offset of the island anchor relative to the window's horizontal center.
+    var anchorOffsetInWindow: CGFloat {
+        (anchorCenterX - windowFrame.minX) - (windowFrame.width / 2.0)
+    }
+
+    func compactSize(hasActiveEvent: Bool) -> CGSize {
+        guard hasNotch, hasActiveEvent else { return compactSize }
+        let maxAvailable = max(compactSize.width, screenFrame.width - 48)
+        return CGSize(width: min(maxAvailable, compactSize.width + 64), height: compactSize.height)
+    }
+
+    func size(for state: IslandPresentationState, hasActiveEvent: Bool = false) -> CGSize {
+        switch state {
+        case .hidden:
+            return .zero
+        case .compact:
+            return compactSize(hasActiveEvent: hasActiveEvent)
+        case .peek:
+            return peekSize
+        case .expanded:
+            return expandedSize
+        }
+    }
+
+    func topInset(for state: IslandPresentationState) -> CGFloat {
+        switch state {
+        case .hidden:
+            return 0
+        case .compact:
+            return compactTopInset
+        case .peek:
+            return peekTopInset
+        case .expanded:
+            return expandedTopInset
+        }
+    }
+
+    /// Returns the exact island frame in AppKit window coordinates (bottom-left origin).
+    func islandRectInWindow(for state: IslandPresentationState, hasActiveEvent: Bool = false) -> CGRect {
+        let targetSize = size(for: state, hasActiveEvent: hasActiveEvent)
+        guard targetSize.width > 0, targetSize.height > 0 else { return .zero }
+
+        let centerXInWindow = anchorCenterX - windowFrame.minX
+        let insetFromTop = topInset(for: state)
+        let originX = centerXInWindow - (targetSize.width / 2.0)
+        let originY = windowFrame.height - insetFromTop - targetSize.height
+        return CGRect(x: originX, y: originY, width: targetSize.width, height: targetSize.height)
+    }
+
+    var geometryBadgeText: String {
+        if hasNotch, let notch = hardwareNotchSize {
+            return "Notch · \(Int(notch.width.rounded()))×\(Int(notch.height.rounded())) pt"
+        }
+        return "Pill · \(Int(screenFrame.width.rounded()))×\(Int(screenFrame.height.rounded()))"
+    }
+}
+
+/// Pure screen selection and geometry calculator.
+enum ScreenGeometryCalculator {
+    static let notchTopFlareCompact: CGFloat = 6
+    static let fallbackCompactSize = CGSize(width: 148, height: 22)
+    static let fallbackCompactTopInset: CGFloat = 2
+    static let fallbackExpandedTopInset: CGFloat = 6
+    static let windowHorizontalPadding: CGFloat = 48
+    static let windowBottomPadding: CGFloat = 56
+
+    static func selectScreen(
+        from screens: [ScreenDescriptor],
+        preference: DisplayPreference,
+        mouseLocation: CGPoint?
+    ) -> ScreenDescriptor? {
+        guard !screens.isEmpty else { return nil }
+
+        switch preference {
+        case .builtInWithFallback:
+            if let builtIn = screens.first(where: { $0.isBuiltIn }) {
+                return builtIn
+            }
+            return screens.first(where: { $0.isPrimary }) ?? screens.first
+
+        case .externalWithFallback:
+            if let external = screens.first(where: { !$0.isBuiltIn }) {
+                return external
+            }
+            return screens.first(where: { $0.isPrimary }) ?? screens.first
+
+        case .mainDisplay:
+            return screens.first(where: { $0.isPrimary }) ?? screens.first
+
+        case .activeDisplay:
+            if let mouseLocation,
+               let hovered = screens.first(where: { $0.frame.contains(mouseLocation) }) {
+                return hovered
+            }
+            return selectScreen(from: screens, preference: .builtInWithFallback, mouseLocation: nil)
+        }
+    }
+
+    static func computeLayout(for screen: ScreenDescriptor) -> IslandScreenLayout {
+        let hasNotch = screen.safeAreaTop > 0.5
+        let maxAvailableWidth = max(240, screen.frame.width - 48)
+
+        let anchorCenterX: CGFloat
+        let hardwareNotchSize: CGSize?
+        let compactSize: CGSize
+        let compactTopInset: CGFloat
+        let peekSize: CGSize
+        let peekTopInset: CGFloat
+        let expandedSize: CGSize
+        let expandedTopInset: CGFloat
+
+        if hasNotch {
+            let notchWidth: CGFloat
+            if let left = screen.auxiliaryTopLeftArea,
+               let right = screen.auxiliaryTopRightArea,
+               right.minX > left.maxX {
+                notchWidth = right.minX - left.maxX
+                anchorCenterX = (left.maxX + right.minX) / 2.0
+            } else {
+                notchWidth = 184
+                anchorCenterX = screen.frame.midX
+            }
+
+            let notchHeight = max(24, screen.safeAreaTop)
+            hardwareNotchSize = CGSize(width: notchWidth, height: notchHeight)
+
+            // Include top concave flares on both sides so the main body covers the hardware notch cleanly.
+            let compactWidth = min(maxAvailableWidth, notchWidth + (notchTopFlareCompact * 2))
+            compactSize = CGSize(width: compactWidth, height: notchHeight)
+            compactTopInset = 0
+
+            let peekWidth = min(maxAvailableWidth, max(compactWidth + 116, 316))
+            peekSize = CGSize(width: peekWidth, height: max(notchHeight + 6, 40))
+            peekTopInset = 0
+
+            let expandedWidth = min(maxAvailableWidth, 404)
+            expandedSize = CGSize(width: expandedWidth, height: 170)
+            expandedTopInset = 0
+        } else {
+            anchorCenterX = screen.frame.midX
+            hardwareNotchSize = nil
+            compactSize = fallbackCompactSize
+            compactTopInset = fallbackCompactTopInset
+
+            let peekWidth = min(maxAvailableWidth, 304)
+            peekSize = CGSize(width: peekWidth, height: 42)
+            peekTopInset = fallbackExpandedTopInset
+
+            let expandedWidth = min(maxAvailableWidth, 388)
+            expandedSize = CGSize(width: expandedWidth, height: 162)
+            expandedTopInset = fallbackExpandedTopInset
+        }
+
+        let windowWidth = min(screen.frame.width, expandedSize.width + (windowHorizontalPadding * 2))
+        let windowHeight = expandedTopInset + expandedSize.height + windowBottomPadding
+
+        let desiredMinX = anchorCenterX - (windowWidth / 2.0)
+        let clampedMinX = min(
+            max(desiredMinX, screen.frame.minX),
+            max(screen.frame.minX, screen.frame.maxX - windowWidth)
+        )
+        let windowOriginY = screen.frame.maxY - windowHeight
+        let windowFrame = CGRect(x: clampedMinX, y: windowOriginY, width: windowWidth, height: windowHeight)
+
+        return IslandScreenLayout(
+            displayID: screen.displayID,
+            displayName: screen.localizedName,
+            hasNotch: hasNotch,
+            screenFrame: screen.frame,
+            anchorCenterX: anchorCenterX,
+            hardwareNotchSize: hardwareNotchSize,
+            compactSize: compactSize,
+            compactTopInset: compactTopInset,
+            peekSize: peekSize,
+            peekTopInset: peekTopInset,
+            expandedSize: expandedSize,
+            expandedTopInset: expandedTopInset,
+            windowFrame: windowFrame
+        )
+    }
+}
+
+/// Event-driven monitor for display topology, sleep/wake, lock/unlock, full-screen Spaces, and Reduce Motion.
+/// Uses zero polling loops or timers.
+@MainActor
+final class ScreenGeometryMonitor {
+    struct Callbacks {
+        var onLayoutChanged: @MainActor (IslandScreenLayout?) -> Void
+        var onSystemSleepChanged: @MainActor (Bool) -> Void
+        var onScreenLockChanged: @MainActor (Bool) -> Void
+        var onFullScreenNotchlessChanged: @MainActor (Bool) -> Void
+        var onReduceMotionChanged: @MainActor (Bool) -> Void
+    }
+
+    private let settings: SettingsStore
+    private let callbacks: Callbacks
+    private var defaultTokens: [NSObjectProtocol] = []
+    private var workspaceTokens: [NSObjectProtocol] = []
+    private var distributedTokens: [NSObjectProtocol] = []
+
+    private var lastLayout: IslandScreenLayout?
+    private var lastFullScreenNotchless: Bool = false
+    private var lastReduceMotion: Bool = false
+    private var isStarted: Bool = false
+
+    init(settings: SettingsStore, callbacks: Callbacks) {
+        self.settings = settings
+        self.callbacks = callbacks
+    }
+
+    func start() {
+        guard !isStarted else { return }
+        isStarted = true
+
+        let appCenter = NotificationCenter.default
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        let distCenter = DistributedNotificationCenter.default()
+
+        defaultTokens.append(
+            appCenter.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.refreshDisplayState(reason: "screenParameters") }
+            }
+        )
+
+        workspaceTokens.append(
+            wsCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.callbacks.onSystemSleepChanged(true) }
+            }
+        )
+        workspaceTokens.append(
+            wsCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    self?.callbacks.onSystemSleepChanged(false)
+                    self?.refreshDisplayState(reason: "didWake")
+                }
+            }
+        )
+        workspaceTokens.append(
+            wsCenter.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.callbacks.onSystemSleepChanged(true) }
+            }
+        )
+        workspaceTokens.append(
+            wsCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    self?.callbacks.onSystemSleepChanged(false)
+                    self?.refreshDisplayState(reason: "screensDidWake")
+                }
+            }
+        )
+        workspaceTokens.append(
+            wsCenter.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.callbacks.onScreenLockChanged(true) }
+            }
+        )
+        workspaceTokens.append(
+            wsCenter.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    self?.callbacks.onScreenLockChanged(false)
+                    self?.refreshDisplayState(reason: "sessionActive")
+                }
+            }
+        )
+        workspaceTokens.append(
+            wsCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.refreshDisplayState(reason: "activeSpaceChanged") }
+            }
+        )
+        workspaceTokens.append(
+            wsCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.handleActiveApplicationChange() }
+            }
+        )
+        workspaceTokens.append(
+            wsCenter.addObserver(
+                forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.refreshReduceMotion() }
+            }
+        )
+
+        // UNDOCUMENTED API: macOS DistributedNotificationCenter lock notifications.
+        // Observed purely to suppress work and hide the island while the screen is locked.
+        // Supplemented by public NSWorkspace session active/resign notifications above.
+        distributedTokens.append(
+            distCenter.addObserver(
+                forName: Notification.Name("com.apple.screenIsLocked"),
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.callbacks.onScreenLockChanged(true) }
+            }
+        )
+        distributedTokens.append(
+            distCenter.addObserver(
+                forName: Notification.Name("com.apple.screenIsUnlocked"),
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    self?.callbacks.onScreenLockChanged(false)
+                    self?.refreshDisplayState(reason: "screenUnlocked")
+                }
+            }
+        )
+
+        lastReduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        callbacks.onReduceMotionChanged(lastReduceMotion)
+        refreshDisplayState(reason: "startup")
+    }
+
+    func stop() {
+        guard isStarted else { return }
+        isStarted = false
+
+        let appCenter = NotificationCenter.default
+        for token in defaultTokens { appCenter.removeObserver(token) }
+        defaultTokens.removeAll()
+
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        for token in workspaceTokens { wsCenter.removeObserver(token) }
+        workspaceTokens.removeAll()
+
+        let distCenter = DistributedNotificationCenter.default()
+        for token in distributedTokens { distCenter.removeObserver(token) }
+        distributedTokens.removeAll()
+    }
+
+    func refreshDisplayState(reason: String) {
+        let screens = NSScreen.screens
+        let descriptors: [ScreenDescriptor] = screens.enumerated().map { index, screen in
+            ScreenDescriptor(screen: screen, isPrimary: index == 0)
+        }
+
+        let mouseLocation: CGPoint? = settings.displayPreference == .activeDisplay ? NSEvent.mouseLocation : nil
+        guard let selected = ScreenGeometryCalculator.selectScreen(
+            from: descriptors,
+            preference: settings.displayPreference,
+            mouseLocation: mouseLocation
+        ) else {
+            if lastLayout != nil {
+                lastLayout = nil
+                callbacks.onLayoutChanged(nil)
+            }
+            updateFullScreenNotchless(false)
+            return
+        }
+
+        let layout = ScreenGeometryCalculator.computeLayout(for: selected)
+        if layout != lastLayout {
+            lastLayout = layout
+            PerchLog.geometry.info(
+                "Updated layout (\(reason, privacy: .public)): \(layout.displayName, privacy: .public), notch=\(layout.hasNotch, privacy: .public)"
+            )
+            callbacks.onLayoutChanged(layout)
+        }
+
+        let shouldSuppressFullScreen = evaluateFullScreenNotchless(for: selected, primaryScreen: descriptors.first)
+        updateFullScreenNotchless(shouldSuppressFullScreen)
+    }
+
+    private func handleActiveApplicationChange() {
+        guard settings.displayPreference == .activeDisplay || (lastLayout?.hasNotch == false && settings.hideInFullScreenOnNotchless) else {
+            return
+        }
+        refreshDisplayState(reason: "appActivated")
+    }
+
+    private func refreshReduceMotion() {
+        let current = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        guard current != lastReduceMotion else { return }
+        lastReduceMotion = current
+        callbacks.onReduceMotionChanged(current)
+    }
+
+    private func updateFullScreenNotchless(_ suppressed: Bool) {
+        guard suppressed != lastFullScreenNotchless else { return }
+        lastFullScreenNotchless = suppressed
+        callbacks.onFullScreenNotchlessChanged(suppressed)
+    }
+
+    private func evaluateFullScreenNotchless(for screen: ScreenDescriptor, primaryScreen: ScreenDescriptor?) -> Bool {
+        guard screen.safeAreaTop <= 0.5, settings.hideInFullScreenOnNotchless else {
+            return false
+        }
+
+        // Fast path: if macOS reserves menu bar height on this screen, it is not in native full-screen.
+        let menuBarDelta = screen.frame.maxY - screen.visibleFrame.maxY
+        if menuBarDelta >= 18 {
+            return false
+        }
+
+        // Public CoreGraphics window list inspection (does not require Screen Recording permission).
+        guard let primaryHeight = primaryScreen?.frame.height,
+              let windowList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return false
+        }
+
+        let screenQuartzRect = CGRect(
+            x: screen.frame.minX,
+            y: primaryHeight - screen.frame.maxY,
+            width: screen.frame.width,
+            height: screen.frame.height
+        )
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+
+        var menuBarWindowVisible = false
+        var fullScreenContentWindowVisible = false
+
+        for info in windowList {
+            guard let layer = info[kCGWindowLayer as String] as? Int,
+                  let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsDict) else {
+                continue
+            }
+
+            if layer == Int(CGWindowLevelForKey(.mainMenuWindow)) {
+                if bounds.intersects(CGRect(x: screenQuartzRect.minX, y: screenQuartzRect.minY, width: screenQuartzRect.width, height: 32)) {
+                    menuBarWindowVisible = true
+                }
+                continue
+            }
+
+            guard layer == 0 else { continue }
+            if let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid == ownPID { continue }
+            if let owner = info[kCGWindowOwnerName as String] as? String,
+               owner == "Dock" || owner == "Window Server" || owner == "Wallpaper" {
+                continue
+            }
+
+            if abs(bounds.minX - screenQuartzRect.minX) <= 2,
+               abs(bounds.minY - screenQuartzRect.minY) <= 2,
+               bounds.width >= screenQuartzRect.width - 2,
+               bounds.height >= screenQuartzRect.height - 2 {
+                fullScreenContentWindowVisible = true
+            }
+        }
+
+        return fullScreenContentWindowVisible && !menuBarWindowVisible
+    }
+}

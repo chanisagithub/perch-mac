@@ -1,0 +1,20 @@
+// Base build configuration for Perch
+// Create Config/LocalSigning.xcconfig (gitignored) with:
+//   PERCH_CODE_SIGN_IDENTITY = Perch Local Dev
+// once you create your persistent local Code Signing certificate in Keychain Access.
+
+MACOSX_DEPLOYMENT_TARGET = 27.2
+ARCHS = arm64
+ONLY_ACTIVE_ARCH = YES
+
+SWIFT_VERSION = 6.0
+SWIFT_STRICT_CONCURRENCY = complete
+SWIFT_APPROACHABLE_CONCURRENCY = NO
+
+CODE_SIGN_STYLE = Manual
+PERCH_CODE_SIGN_IDENTITY = -
+CODE_SIGN_IDENTITY = $(PERCH_CODE_SIGN_IDENTITY)
+ENABLE_HARDENED_RUNTIME = NO
+ENABLE_APP_SANDBOX = NO
+
+#include? "LocalSigning.xcconfig"
