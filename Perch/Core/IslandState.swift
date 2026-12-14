@@ -117,6 +117,7 @@ struct IslandStateMachine: Sendable {
             }
 
             if shouldTriggerPeek {
+                let isFreshPeek = (previousPresentation != .peek) || (previousActive?.id != event.id)
                 presentation = .peek
                 peekingEventID = event.id
                 let desiredEnd = now.addingTimeInterval(event.peekDuration)
@@ -125,7 +126,7 @@ struct IslandStateMachine: Sendable {
                 } else {
                     peekUntil = desiredEnd
                 }
-                if event.priority >= .deviceOrPower {
+                if isFreshPeek && event.priority >= .deviceOrPower {
                     haptic = .peek
                 }
             }

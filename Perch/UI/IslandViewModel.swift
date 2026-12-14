@@ -13,6 +13,8 @@ final class IslandViewModel {
     var mediaProviderHealth: MediaProviderHealth = .stopped
     var agentSessions: [AgentSession] = []
     var agentListenerHealth: AgentListenerHealth = .stopped
+    var battery: BatterySnapshot?
+    var volume: VolumeSnapshot?
 
     var onTogglePin: (@MainActor () -> Void)?
     var onOpenSettings: (@MainActor () -> Void)?

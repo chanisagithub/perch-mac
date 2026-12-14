@@ -38,6 +38,8 @@ final class SettingsStore {
         static let enableNowPlaying = "perch.module.nowPlaying.enabled"
         static let peekOnTrackChange = "perch.module.nowPlaying.peekOnTrackChange"
         static let enableCodingAgents = "perch.module.agents.enabled"
+        static let enablePowerAndDevices = "perch.module.powerDevices.enabled"
+        static let showVolumePeek = "perch.module.powerDevices.volumePeek"
     }
 
     private let defaults: UserDefaults
@@ -123,6 +125,22 @@ final class SettingsStore {
         }
     }
 
+    var enablePowerAndDevices: Bool {
+        didSet {
+            guard enablePowerAndDevices != oldValue else { return }
+            defaults.set(enablePowerAndDevices, forKey: Key.enablePowerAndDevices)
+            onChange?()
+        }
+    }
+
+    var showVolumePeek: Bool {
+        didSet {
+            guard showVolumePeek != oldValue else { return }
+            defaults.set(showVolumePeek, forKey: Key.showVolumePeek)
+            onChange?()
+        }
+    }
+
     var hoverDelay: TimeInterval {
         Double(hoverDelayMilliseconds) / 1000.0
     }
@@ -183,6 +201,18 @@ final class SettingsStore {
             self.enableCodingAgents = defaults.bool(forKey: Key.enableCodingAgents)
         } else {
             self.enableCodingAgents = true
+        }
+
+        if defaults.object(forKey: Key.enablePowerAndDevices) != nil {
+            self.enablePowerAndDevices = defaults.bool(forKey: Key.enablePowerAndDevices)
+        } else {
+            self.enablePowerAndDevices = true
+        }
+
+        if defaults.object(forKey: Key.showVolumePeek) != nil {
+            self.showVolumePeek = defaults.bool(forKey: Key.showVolumePeek)
+        } else {
+            self.showVolumePeek = true
         }
     }
 

@@ -73,7 +73,8 @@ struct IslandRootView: View {
                 PeekContentView(
                     layout: layout,
                     event: model.snapshot.activeEvent,
-                    nowPlaying: model.nowPlaying
+                    nowPlaying: model.nowPlaying,
+                    volume: model.volume
                 )
             case .expanded:
                 ExpandedContentView(
@@ -81,6 +82,8 @@ struct IslandRootView: View {
                     snapshot: model.snapshot,
                     nowPlaying: model.nowPlaying,
                     agentSessions: model.agentSessions,
+                    battery: model.battery,
+                    volume: model.volume,
                     onTogglePin: { model.onTogglePin?() },
                     onOpenSettings: { model.onOpenSettings?() },
                     onDismissEvent: { id in model.onDismissEvent?(id) },

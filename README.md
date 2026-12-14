@@ -56,6 +56,7 @@ xcodebuild -project Perch.xcodeproj -scheme Perch -derivedDataPath build/Derived
 - **Modules** (`Perch/Core/IslandModule.swift`): Unified `IslandModule` protocol with lazy instantiation—disabled modules allocate nothing and run nothing.
 - **Now Playing (M2)** (`Perch/Modules/Media/`): Replaceable `MediaProvider` protocol backed by vendored [ungive/mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) (BSD 3-Clause, compiled into the app bundle by `Scripts/build-mediaremote-adapter.sh`). Runs in event-driven `stream` mode with exponential backoff reconnect (`1s → 30s`), guaranteed child cleanup on quit, off-main-thread ImageIO artwork downscaling (`128 px`, 2-image current/previous cache), and a progress bar timer active strictly while expanded and visibly playing.
 - **Coding Agents (M3)** (`Perch/Modules/Agents/`): Event-driven `Network.framework` (`NWListener`) HTTP server bound strictly to `127.0.0.1` on an ephemeral port, protected by a 256-bit random bearer token stored in `~/Library/Application Support/Perch/agent-listener.json` (`0600`, deleted on quit/stop). Tracks multiple concurrent Claude Code and Codex sessions (`working` / `needs input` / `done` with project folder name only; never forwards, stores, or logs prompts or code).
+- **Power & Devices (M4)** (`Perch/Modules/PowerDevices/`): Event-driven battery and charging notifications via public IOKit (`IOPSNotificationCreateRunLoopSource`), plus Bluetooth/AirPods output connection notices and live volume/mute peeks via public CoreAudio (`AudioObjectAddPropertyListenerBlock`)—zero polling and zero Bluetooth permission prompts. AirPods battery was evaluated on macOS 27.2 and intentionally omitted (no battery keys in `Bluetooth.plist`/`ioreg`/`IOPSCopyPowerSourcesInfo`, and private `IOBluetoothDevice` selectors require a Bluetooth prompt and could not be verified reliably).
 - **Settings** (`Perch/UI/SettingsView.swift`, `Perch/Core/SettingsStore.swift`): Lazily allocated `NSWindow` backed by `UserDefaults`, released on close.
 
 ## Coding Agent Hooks
@@ -71,7 +72,7 @@ xcodebuild -project Perch.xcodeproj -scheme Perch -derivedDataPath build/Derived
 
 ## Permissions
 
-- **Milestone 1–3:** None required. Launch at login uses `SMAppService.mainApp` and may show a standard macOS Login Items approval prompt in **System Settings → General → Login Items**.
+- **Milestone 1–4:** None required. Launch at login uses `SMAppService.mainApp` and may show a standard macOS Login Items approval prompt in **System Settings → General → Login Items**.
 
 ## Private or Undocumented APIs
 

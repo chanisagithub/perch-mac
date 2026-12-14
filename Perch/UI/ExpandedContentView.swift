@@ -6,6 +6,8 @@ struct ExpandedContentView: View {
     let snapshot: IslandStateSnapshot
     let nowPlaying: NowPlayingViewState?
     let agentSessions: [AgentSession]
+    let battery: BatterySnapshot?
+    let volume: VolumeSnapshot?
     let onTogglePin: () -> Void
     let onOpenSettings: () -> Void
     let onDismissEvent: (String) -> Void
@@ -23,35 +25,46 @@ struct ExpandedContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private var headerBadgeText: String {
+    private var headerBadgeText: String? {
         switch snapshot.activeEvent?.kind {
         case .nowPlaying:
-            if let media = nowPlaying {
-                return media.track.shortAppName
-            }
+            return nowPlaying?.track.shortAppName
         case .agent:
             let count = agentSessions.count
+            guard count > 0 else { return nil }
             return count == 1 ? "1 session" : "\(count) sessions"
+        case .power:
+            return "Power"
+        case .device:
+            if snapshot.activeEvent?.id == PowerDevicesModule.volumeEventID {
+                return volume?.deviceName ?? "Audio"
+            }
+            return "Audio"
         default:
-            break
+            return nil
         }
-        return layout.geometryBadgeText
     }
 
     private var headerRow: some View {
         HStack(spacing: 8) {
             PerchLogoBadge(size: 16)
 
-            Text(headerBadgeText)
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(IslandTheme.secondaryText)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(IslandTheme.surfaceCard, in: Capsule())
+            if let badge = headerBadgeText {
+                Text(badge)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(IslandTheme.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(IslandTheme.surfaceCard, in: Capsule())
+            }
 
             Spacer(minLength: 6)
+
+            if let battery {
+                batteryHeaderBadge(battery)
+            }
 
             headerIconButton(
                 systemName: snapshot.isPinnedExpanded ? "pin.fill" : "pin",
@@ -69,6 +82,24 @@ struct ExpandedContentView: View {
         }
     }
 
+    private func batteryHeaderBadge(_ battery: BatterySnapshot) -> some View {
+        let tint: Color = battery.isCharging
+            ? IslandTheme.accentMint
+            : ((!battery.isOnACPower && battery.percentage <= 20) ? IslandTheme.accentCoral : IslandTheme.secondaryText)
+
+        return HStack(spacing: 4) {
+            Image(systemName: battery.symbolName)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(tint)
+            Text("\(battery.percentage)%")
+                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(IslandTheme.secondaryText)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(IslandTheme.surfaceCard, in: Capsule())
+    }
+
     @ViewBuilder
     private var mainBody: some View {
         if let activeEvent = snapshot.activeEvent {
@@ -84,6 +115,14 @@ struct ExpandedContentView: View {
                             compactAgentsFooter(agentSessions)
                         }
                     }
+                }
+
+            case let .power(title, detail, level, isCharging):
+                powerNoticeCard(title: title, detail: detail, level: level, isCharging: isCharging, eventID: activeEvent.id)
+
+            case .device where activeEvent.id == PowerDevicesModule.volumeEventID && volume != nil:
+                if let vol = volume {
+                    volumeNoticeCard(vol, eventID: activeEvent.id)
                 }
 
             default:
@@ -292,6 +331,115 @@ struct ExpandedContentView: View {
         .disabled(!enabled)
         .opacity(enabled ? 1.0 : 0.35)
         .help(helpText)
+    }
+
+    // MARK: - Power & Volume Cards
+
+    private func powerNoticeCard(
+        title: String,
+        detail: String,
+        level: Double?,
+        isCharging: Bool,
+        eventID: String
+    ) -> some View {
+        let isLow = !isCharging && (level ?? 1.0) <= 0.20
+        let accent = isCharging ? IslandTheme.accentMint : (isLow ? IslandTheme.accentCoral : IslandTheme.primaryText)
+
+        return VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: isCharging ? "bolt.fill" : "battery.50percent")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(accent)
+                    .frame(width: 36, height: 36)
+                    .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(IslandTheme.primaryText)
+                    if !detail.isEmpty {
+                        Text(detail)
+                            .font(.system(size: 11.5, weight: .regular))
+                            .foregroundStyle(IslandTheme.secondaryText)
+                            .lineLimit(1)
+                    }
+                }
+
+                Spacer(minLength: 4)
+
+                Button {
+                    onDismissEvent(eventID)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(IslandTheme.secondaryText)
+                        .frame(width: 22, height: 22)
+                        .background(Color.white.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            if let level {
+                MiniLevelBar(value: level, fill: accent)
+                    .frame(height: 5)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .background(IslandTheme.surfaceCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(IslandTheme.surfaceCardStroke, lineWidth: 0.5)
+        )
+    }
+
+    private func volumeNoticeCard(_ vol: VolumeSnapshot, eventID: String) -> some View {
+        let fill = vol.isMuted ? IslandTheme.tertiaryText : IslandTheme.accentCoral
+
+        return VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: vol.symbolName)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(fill)
+                    .frame(width: 36, height: 36)
+                    .background(fill.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(vol.deviceName)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(IslandTheme.primaryText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    Text(vol.isMuted ? "Muted" : "Volume · \(vol.percentage)%")
+                        .font(.system(size: 11.5, weight: .regular))
+                        .foregroundStyle(IslandTheme.secondaryText)
+                }
+
+                Spacer(minLength: 4)
+
+                Button {
+                    onDismissEvent(eventID)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(IslandTheme.secondaryText)
+                        .frame(width: 22, height: 22)
+                        .background(Color.white.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            MiniLevelBar(value: vol.isMuted ? 0 : vol.volume, fill: fill)
+                .frame(height: 5)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .background(IslandTheme.surfaceCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(IslandTheme.surfaceCardStroke, lineWidth: 0.5)
+        )
     }
 
     // MARK: - Generic Notice & Idle Cards

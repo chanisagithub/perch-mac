@@ -99,6 +99,29 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Power & Devices") {
+                Toggle("Enable battery, charging & Bluetooth audio notices", isOn: $settings.enablePowerAndDevices)
+                Toggle("Show volume change peek", isOn: $settings.showVolumePeek)
+                    .disabled(!settings.enablePowerAndDevices)
+
+                HStack {
+                    Text("Battery status")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if !settings.enablePowerAndDevices {
+                        Text("Off (not allocated)")
+                            .foregroundStyle(.secondary)
+                    } else if let batt = viewModel.battery {
+                        Text("\(batt.percentage)% · \(batt.isCharging ? "Charging" : (batt.isOnACPower ? "AC Power" : "Battery"))")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("No internal battery")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .font(.caption)
+            }
+
             Section("Now Playing") {
                 Toggle("Enable Now Playing", isOn: $settings.enableNowPlaying)
                 Toggle("Peek briefly on track change", isOn: $settings.peekOnTrackChange)

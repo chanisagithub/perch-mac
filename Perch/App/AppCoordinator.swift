@@ -142,6 +142,23 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
                 )
             }
         ))
+
+        moduleHost.register(ModuleDescriptor(
+            id: PowerDevicesModule.moduleID,
+            displayName: "Power & Devices",
+            isEnabled: { $0.enablePowerAndDevices },
+            makeInstance: { [weak self] in
+                PowerDevicesModule(
+                    shouldShowVolumePeek: { [weak self] in self?.settings.showVolumePeek ?? true },
+                    onBatteryChanged: { [weak self] battery in
+                        self?.viewModel.battery = battery
+                    },
+                    onVolumeChanged: { [weak self] volume in
+                        self?.viewModel.volume = volume
+                    }
+                )
+            }
+        ))
     }
 
     func start() {
