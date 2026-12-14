@@ -65,17 +65,24 @@ struct IslandRootView: View {
                 CompactContentView(
                     layout: layout,
                     activeEvent: model.snapshot.activeEvent,
+                    nowPlaying: model.nowPlaying,
                     showIdlePillOnNotchless: model.showIdlePillOnNotchless
                 )
             case .peek:
-                PeekContentView(layout: layout, event: model.snapshot.activeEvent)
+                PeekContentView(
+                    layout: layout,
+                    event: model.snapshot.activeEvent,
+                    nowPlaying: model.nowPlaying
+                )
             case .expanded:
                 ExpandedContentView(
                     layout: layout,
                     snapshot: model.snapshot,
+                    nowPlaying: model.nowPlaying,
                     onTogglePin: { model.onTogglePin?() },
                     onOpenSettings: { model.onOpenSettings?() },
-                    onDismissEvent: { id in model.onDismissEvent?(id) }
+                    onDismissEvent: { id in model.onDismissEvent?(id) },
+                    onMediaCommand: { command in model.onMediaCommand?(command) }
                 )
             }
         }

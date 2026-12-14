@@ -9,10 +9,13 @@ final class IslandViewModel {
     var layout: IslandScreenLayout?
     var reduceMotion: Bool
     var showIdlePillOnNotchless: Bool
+    var nowPlaying: NowPlayingViewState?
+    var mediaProviderHealth: MediaProviderHealth = .stopped
 
     var onTogglePin: (@MainActor () -> Void)?
     var onOpenSettings: (@MainActor () -> Void)?
     var onDismissEvent: (@MainActor (String) -> Void)?
+    var onMediaCommand: (@MainActor (MediaCommand) -> Void)?
 
     init(
         snapshot: IslandStateSnapshot,

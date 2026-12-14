@@ -1,9 +1,15 @@
 import SwiftUI
 
-/// Brief high-priority status banner shown in the `.peek` presentation state.
+/// Brief status banner shown in the `.peek` presentation state.
 struct PeekContentView: View {
     let layout: IslandScreenLayout
     let event: IslandEvent?
+    let nowPlaying: NowPlayingViewState?
+
+    private var isNowPlayingPeek: Bool {
+        if case .nowPlaying = event?.kind, nowPlaying != nil { return true }
+        return false
+    }
 
     var body: some View {
         let accent = IslandTheme.accentColor(for: event?.priority ?? .idle)
@@ -11,10 +17,14 @@ struct PeekContentView: View {
         if layout.hasNotch {
             // Flank the physical notch cleanly so text is never obscured by the camera housing.
             HStack(spacing: 8) {
-                HStack(spacing: 5) {
-                    Image(systemName: event?.kind.symbolName ?? "bird")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(accent)
+                HStack(spacing: 6) {
+                    if isNowPlayingPeek, let media = nowPlaying {
+                        CompactArtworkThumbnail(artwork: media.artwork, size: 20, cornerRadius: 5)
+                    } else {
+                        Image(systemName: event?.kind.symbolName ?? "bird")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(accent)
+                    }
 
                     Text(event?.kind.primaryLabel ?? "Perch")
                         .font(.system(size: 11.5, weight: .semibold))
@@ -46,11 +56,15 @@ struct PeekContentView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             HStack(spacing: 10) {
-                Image(systemName: event?.kind.symbolName ?? "bird")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(accent)
-                    .frame(width: 24, height: 24)
-                    .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                if isNowPlayingPeek, let media = nowPlaying {
+                    CompactArtworkThumbnail(artwork: media.artwork, size: 26, cornerRadius: 6)
+                } else {
+                    Image(systemName: event?.kind.symbolName ?? "bird")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(accent)
+                        .frame(width: 24, height: 24)
+                        .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(event?.kind.primaryLabel ?? "Perch")
@@ -74,7 +88,7 @@ struct PeekContentView: View {
                     .fill(accent)
                     .frame(width: 6, height: 6)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }

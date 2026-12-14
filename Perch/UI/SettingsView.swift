@@ -3,31 +3,71 @@ import SwiftUI
 /// Lightweight preferences window backed by `SettingsStore` and `SMAppService`.
 struct SettingsView: View {
     @Bindable var settings: SettingsStore
+    @Bindable var viewModel: IslandViewModel
     @State private var launchAtLoginEnabled: Bool
     @State private var launchAtLoginStatus: String
     @State private var launchAtLoginError: String?
+    @State private var mediaTestStatus: String?
+    @State private var isTestingMedia: Bool = false
 
     private let systemHapticsDisabled: Bool
     private let onToggleLaunchAtLogin: @MainActor (Bool) throws -> LaunchAtLoginSnapshot
     private let onPreviewPeek: @MainActor () -> Void
+    private let onRunMediaSelfTest: @MainActor () async -> Bool
 
     init(
         settings: SettingsStore,
+        viewModel: IslandViewModel,
         initialLaunchAtLogin: LaunchAtLoginSnapshot,
         systemHapticsDisabled: Bool,
         onToggleLaunchAtLogin: @escaping @MainActor (Bool) throws -> LaunchAtLoginSnapshot,
-        onPreviewPeek: @escaping @MainActor () -> Void
+        onPreviewPeek: @escaping @MainActor () -> Void,
+        onRunMediaSelfTest: @escaping @MainActor () async -> Bool
     ) {
         self.settings = settings
+        self.viewModel = viewModel
         self._launchAtLoginEnabled = State(initialValue: initialLaunchAtLogin.isEnabled)
         self._launchAtLoginStatus = State(initialValue: initialLaunchAtLogin.statusLabel)
         self.systemHapticsDisabled = systemHapticsDisabled
         self.onToggleLaunchAtLogin = onToggleLaunchAtLogin
         self.onPreviewPeek = onPreviewPeek
+        self.onRunMediaSelfTest = onRunMediaSelfTest
     }
 
     var body: some View {
         Form {
+            Section("Now Playing") {
+                Toggle("Enable Now Playing", isOn: $settings.enableNowPlaying)
+                Toggle("Peek briefly on track change", isOn: $settings.peekOnTrackChange)
+                    .disabled(!settings.enableNowPlaying)
+
+                HStack {
+                    Text("Adapter status")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(settings.enableNowPlaying ? viewModel.mediaProviderHealth.label : "Off (not allocated)")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.caption)
+
+                HStack {
+                    Text(mediaTestStatus ?? "Verify mediaremote-adapter on this Mac")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button(isTestingMedia ? "Testing…" : "Test Adapter") {
+                        isTestingMedia = true
+                        mediaTestStatus = nil
+                        Task {
+                            let ok = await onRunMediaSelfTest()
+                            isTestingMedia = false
+                            mediaTestStatus = ok ? "Adapter test passed (exit 0)" : "Adapter test failed"
+                        }
+                    }
+                    .disabled(isTestingMedia)
+                }
+            }
+
             Section("Display") {
                 Picker("Island display", selection: $settings.displayPreference) {
                     ForEach(DisplayPreference.allCases) { option in
@@ -112,6 +152,6 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 452, height: 420)
+        .frame(width: 468, height: 520)
     }
 }

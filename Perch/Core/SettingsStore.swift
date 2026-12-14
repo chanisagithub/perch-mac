@@ -35,6 +35,8 @@ final class SettingsStore {
         static let hideInFullScreenOnNotchless = "perch.hideInFullScreenOnNotchless"
         static let showIdlePillOnNotchless = "perch.showIdlePillOnNotchless"
         static let alwaysReduceMotion = "perch.alwaysReduceMotion"
+        static let enableNowPlaying = "perch.module.nowPlaying.enabled"
+        static let peekOnTrackChange = "perch.module.nowPlaying.peekOnTrackChange"
     }
 
     private let defaults: UserDefaults
@@ -96,6 +98,22 @@ final class SettingsStore {
         }
     }
 
+    var enableNowPlaying: Bool {
+        didSet {
+            guard enableNowPlaying != oldValue else { return }
+            defaults.set(enableNowPlaying, forKey: Key.enableNowPlaying)
+            onChange?()
+        }
+    }
+
+    var peekOnTrackChange: Bool {
+        didSet {
+            guard peekOnTrackChange != oldValue else { return }
+            defaults.set(peekOnTrackChange, forKey: Key.peekOnTrackChange)
+            onChange?()
+        }
+    }
+
     var hoverDelay: TimeInterval {
         Double(hoverDelayMilliseconds) / 1000.0
     }
@@ -138,6 +156,18 @@ final class SettingsStore {
             self.alwaysReduceMotion = defaults.bool(forKey: Key.alwaysReduceMotion)
         } else {
             self.alwaysReduceMotion = false
+        }
+
+        if defaults.object(forKey: Key.enableNowPlaying) != nil {
+            self.enableNowPlaying = defaults.bool(forKey: Key.enableNowPlaying)
+        } else {
+            self.enableNowPlaying = true
+        }
+
+        if defaults.object(forKey: Key.peekOnTrackChange) != nil {
+            self.peekOnTrackChange = defaults.bool(forKey: Key.peekOnTrackChange)
+        } else {
+            self.peekOnTrackChange = true
         }
     }
 

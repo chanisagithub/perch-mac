@@ -93,10 +93,35 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         viewModel.onDismissEvent = { [weak self] eventID in
             self?.applyStateMutation { $0.revoke(eventID: eventID, now: Date()) }
         }
+        viewModel.onMediaCommand = { [weak self] command in
+            self?.dispatchMediaCommand(command)
+        }
+
+        registerModules()
 
         settings.onChange = { [weak self] in
             self?.handleSettingsChanged()
         }
+    }
+
+    private func registerModules() {
+        moduleHost.register(ModuleDescriptor(
+            id: NowPlayingModule.moduleID,
+            displayName: "Now Playing",
+            isEnabled: { $0.enableNowPlaying },
+            makeInstance: { [weak self] in
+                NowPlayingModule(
+                    provider: MediaRemoteAdapterProvider(),
+                    peekOnTrackChange: { [weak self] in self?.settings.peekOnTrackChange ?? true },
+                    onViewStateChanged: { [weak self] mediaState in
+                        self?.viewModel.nowPlaying = mediaState
+                    },
+                    onHealthChanged: { [weak self] health in
+                        self?.viewModel.mediaProviderHealth = health
+                    }
+                )
+            }
+        ))
     }
 
     func start() {
@@ -121,6 +146,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
 
         geometryMonitor.start()
         moduleHost.reconcile(with: settings)
+        syncModuleVisibility()
     }
 
     func terminate() {
@@ -305,11 +331,38 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
             syncWindowVisibilityAndTracking()
         }
 
+        syncModuleVisibility()
+
         if let haptic = effect.triggerHaptic {
             performHaptic(haptic)
         }
 
         scheduleNextDeadline(effect.nextDeadline, now: now)
+    }
+
+    private func syncModuleVisibility() {
+        let snapshot = stateMachine.snapshot
+        let progressVisible = (snapshot.presentation == .expanded)
+            && !snapshot.isSuppressed
+            && (snapshot.activeEvent?.id == NowPlayingModule.eventID)
+
+        moduleHost
+            .runningModule(id: NowPlayingModule.moduleID, as: NowPlayingModule.self)?
+            .setProgressVisible(progressVisible)
+    }
+
+    private func dispatchMediaCommand(_ command: MediaCommand) {
+        moduleHost
+            .runningModule(id: NowPlayingModule.moduleID, as: NowPlayingModule.self)?
+            .send(command)
+    }
+
+    private func runMediaSelfTest() async -> Bool {
+        if let active = moduleHost.runningModule(id: NowPlayingModule.moduleID, as: NowPlayingModule.self) {
+            return await active.runSelfTest()
+        }
+        let ephemeral = MediaRemoteAdapterProvider()
+        return await ephemeral.runSelfTest()
     }
 
     private func performHaptic(_ kind: IslandTransitionEffect.HapticKind) {
@@ -397,6 +450,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         }
 
         moduleHost.reconcile(with: settings)
+        syncModuleVisibility()
     }
 
     private func syncReduceMotion() {
@@ -425,6 +479,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
 
         let content = SettingsView(
             settings: settings,
+            viewModel: viewModel,
             initialLaunchAtLogin: LaunchAtLogin.snapshot(),
             systemHapticsDisabled: TrackpadHapticsStatus.isSystemHapticsDisabled(),
             onToggleLaunchAtLogin: { enabled in
@@ -432,10 +487,13 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
             },
             onPreviewPeek: { [weak self] in
                 self?.triggerPreviewPeek()
+            },
+            onRunMediaSelfTest: { [weak self] in
+                await self?.runMediaSelfTest() ?? false
             }
         )
 
-        let contentSize = NSSize(width: 452, height: 420)
+        let contentSize = NSSize(width: 468, height: 520)
         let hostingView = NSHostingView(rootView: content)
         hostingView.frame = NSRect(origin: .zero, size: contentSize)
         hostingView.autoresizingMask = [.width, .height]

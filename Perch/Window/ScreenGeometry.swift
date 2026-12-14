@@ -228,7 +228,7 @@ enum ScreenGeometryCalculator {
             peekTopInset = 0
 
             let expandedWidth = min(maxAvailableWidth, 404)
-            expandedSize = CGSize(width: expandedWidth, height: 170)
+            expandedSize = CGSize(width: expandedWidth, height: 184)
             expandedTopInset = 0
         } else {
             anchorCenterX = screen.frame.midX
@@ -241,7 +241,7 @@ enum ScreenGeometryCalculator {
             peekTopInset = fallbackExpandedTopInset
 
             let expandedWidth = min(maxAvailableWidth, 388)
-            expandedSize = CGSize(width: expandedWidth, height: 162)
+            expandedSize = CGSize(width: expandedWidth, height: 168)
             expandedTopInset = fallbackExpandedTopInset
         }
 

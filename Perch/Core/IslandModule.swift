@@ -43,6 +43,10 @@ final class ModuleHost {
         Set(runningModules.keys)
     }
 
+    func runningModule<T: IslandModule>(id: String, as type: T.Type = T.self) -> T? {
+        runningModules[id] as? T
+    }
+
     func register(_ descriptor: ModuleDescriptor) {
         descriptors[descriptor.id] = descriptor
     }

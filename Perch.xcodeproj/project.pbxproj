@@ -103,6 +103,7 @@
 				A00000080000000000000001 /* Sources */,
 				A00000060000000000000001 /* Frameworks */,
 				A00000090000000000000001 /* Resources */,
+				A000000D0000000000000001 /* Bundle MediaRemoteAdapter */,
 			);
 			buildRules = (
 			);
@@ -196,6 +197,28 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A000000D0000000000000001 /* Bundle MediaRemoteAdapter */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Bundle MediaRemoteAdapter";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "\"${SRCROOT}/Scripts/build-mediaremote-adapter.sh\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		A00000080000000000000001 /* Sources */ = {

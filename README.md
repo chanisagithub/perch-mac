@@ -54,15 +54,17 @@ xcodebuild -project Perch.xcodeproj -scheme Perch -derivedDataPath build/Derived
 - **ScreenGeometry** (`Perch/Window/ScreenGeometry.swift`): Detects the hardware notch via `NSScreen.safeAreaInsets` and `auxiliaryTopLeftArea` / `auxiliaryTopRightArea`, provides a fallback floating pill on notchless displays, and responds strictly to system notifications (display plug/unplug, resolution changes, clamshell, sleep/wake, Space switches, Reduce Motion).
 - **IslandState** (`Perch/Core/IslandState.swift`): Pure deterministic state machine (`hidden`, `compact`, `peek`, `expanded`) with a priority queue (`agentNeedsInput > deviceOrPower > nowPlaying > idle`) and one-shot expiry scheduling (zero timers at steady state).
 - **Modules** (`Perch/Core/IslandModule.swift`): Unified `IslandModule` protocol with lazy instantiation—disabled modules allocate nothing and run nothing.
+- **Now Playing (M2)** (`Perch/Modules/Media/`): Replaceable `MediaProvider` protocol backed by vendored [ungive/mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) (BSD 3-Clause, compiled into the app bundle by `Scripts/build-mediaremote-adapter.sh`). Runs in event-driven `stream` mode with exponential backoff reconnect (`1s → 30s`), guaranteed child cleanup on quit, off-main-thread ImageIO artwork downscaling (`128 px`, 2-image current/previous cache), and a progress bar timer active strictly while expanded and visibly playing.
 - **Settings** (`Perch/UI/SettingsView.swift`, `Perch/Core/SettingsStore.swift`): Lazily allocated `NSWindow` backed by `UserDefaults`, released on close.
 
 ## Permissions
 
-- **Milestone 1:** None required. Launch at login uses `SMAppService.mainApp` and may show a standard macOS Login Items approval prompt in **System Settings → General → Login Items**.
+- **Milestone 1–2:** None required. Launch at login uses `SMAppService.mainApp` and may show a standard macOS Login Items approval prompt in **System Settings → General → Login Items**.
 
 ## Private or Undocumented APIs
 
-- `DistributedNotificationCenter` observers for `com.apple.screenIsLocked` and `com.apple.screenIsUnlocked` in [ScreenGeometry.swift](Perch/Window/ScreenGeometry.swift): undocumented macOS lock/unlock notifications used strictly to hide the island and halt work while the screen is locked. Supplemented by public `NSWorkspace.sessionDidResignActiveNotification` / `sessionDidBecomeActiveNotification`.
+- **Screen lock notifications:** `DistributedNotificationCenter` observers for `com.apple.screenIsLocked` and `com.apple.screenIsUnlocked` in [ScreenGeometry.swift](Perch/Window/ScreenGeometry.swift): undocumented macOS lock/unlock notifications used strictly to hide the island and halt work while the screen is locked. Supplemented by public `NSWorkspace.sessionDidResignActiveNotification` / `sessionDidBecomeActiveNotification`.
+- **MediaRemote via `mediaremote-adapter`:** [MediaRemoteAdapterProvider.swift](Perch/Modules/Media/MediaRemoteAdapterProvider.swift) invokes Apple's platform binary `/usr/bin/perl` with vendored `ThirdParty/mediaremote-adapter` (`MediaRemoteAdapter.framework`), which accesses Apple's private `MediaRemote.framework` (required since macOS 15.4 restricted direct third-party MediaRemote access). Isolated behind `MediaProvider` so it can be replaced cleanly if Apple restricts it.
 
 ## Uninstall
 
