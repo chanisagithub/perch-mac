@@ -5,7 +5,7 @@ import SwiftUI
 /// Dedicated `NSWindow` for Settings with reliable close behavior, `⌘W` / `Esc` shortcuts,
 /// and fixed style mask set before `NSHostingController` attaches.
 @MainActor
-private final class SettingsWindow: NSWindow {
+final class SettingsWindow: NSWindow {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.type == .keyDown {
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -36,7 +36,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
     private var islandWindow: IslandWindow?
     private var hoverTriggerWindow: HoverTriggerWindow?
     private var containerView: PassthroughContainerView<IslandRootView>?
-    private var settingsWindow: NSWindow?
+    private(set) var settingsWindow: NSWindow?
 
     private var systemReduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     private var lastDisplayPreference: DisplayPreference
@@ -411,7 +411,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         return "Perch · \(layout.displayName) (\(mode))"
     }
 
-    private func openSettings() {
+    func openSettings() {
         // Collapse an unpinned hover expansion so IslandWindow never competes with Settings.
         if stateMachine.presentation == .expanded, !stateMachine.isPinnedExpanded {
             cancelHoverWork()
@@ -435,17 +435,22 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
             }
         )
 
-        let hosting = NSHostingController(rootView: content)
-        hosting.sizingOptions = []
+        let contentSize = NSSize(width: 452, height: 420)
+        let hostingView = NSHostingView(rootView: content)
+        hostingView.frame = NSRect(origin: .zero, size: contentSize)
+        hostingView.autoresizingMask = [.width, .height]
 
         let window = SettingsWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 452, height: 420),
+            contentRect: NSRect(origin: .zero, size: contentSize),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
         )
         window.title = "Perch Settings"
-        window.contentViewController = hosting
+        window.contentView = hostingView
+        window.setContentSize(contentSize)
+        window.contentMinSize = contentSize
+        window.contentMaxSize = contentSize
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.moveToActiveSpace]
         window.center()
@@ -458,6 +463,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
     private func bringSettingsWindowToFront(_ window: NSWindow) {
         NSRunningApplication.current.activate(options: [.activateAllWindows])
         NSApp.activate()
+        window.orderFrontRegardless()
         window.makeKeyAndOrderFront(nil)
     }
 
