@@ -8,6 +8,7 @@ struct CompactContentView: View {
     let activeEvent: IslandEvent?
     let nowPlaying: NowPlayingViewState?
     let agentSessions: [AgentSession]
+    let appPalette: AppColorPalette
     let showIdlePillOnNotchless: Bool
 
     var body: some View {
@@ -44,7 +45,12 @@ struct CompactContentView: View {
     private func notchedLeftWing(for event: IslandEvent) -> some View {
         switch event.kind {
         case .nowPlaying where nowPlaying != nil:
-            CompactArtworkThumbnail(artwork: nowPlaying?.artwork, size: 17, cornerRadius: 4)
+            CompactArtworkThumbnail(
+                artwork: nowPlaying?.artwork,
+                size: 17,
+                cornerRadius: 4,
+                placeholderAccent: appPalette.accent
+            )
         case .agent:
             let color = primaryAgentAccentColor(fallback: event.priority)
             Image(systemName: event.kind.symbolName)
@@ -68,7 +74,7 @@ struct CompactContentView: View {
                     Capsule().frame(width: 2, height: 10)
                     Capsule().frame(width: 2, height: 7)
                 }
-                .foregroundStyle(IslandTheme.accentCoral)
+                .foregroundStyle(appPalette.accent)
             } else {
                 Image(systemName: "pause.fill")
                     .font(.system(size: 9, weight: .semibold))
@@ -97,7 +103,12 @@ struct CompactContentView: View {
         if let activeEvent {
             HStack(spacing: 6) {
                 if case .nowPlaying = activeEvent.kind, let media = nowPlaying {
-                    CompactArtworkThumbnail(artwork: media.artwork, size: 14, cornerRadius: 3)
+                    CompactArtworkThumbnail(
+                        artwork: media.artwork,
+                        size: 14,
+                        cornerRadius: 3,
+                        placeholderAccent: appPalette.accent
+                    )
                 } else {
                     Image(systemName: activeEvent.kind.symbolName)
                         .font(.system(size: 10, weight: .semibold))
@@ -118,7 +129,7 @@ struct CompactContentView: View {
 
                 if case let .nowPlaying(_, _, isPlaying) = activeEvent.kind {
                     Circle()
-                        .fill(isPlaying ? IslandTheme.accentCoral : IslandTheme.tertiaryText)
+                        .fill(isPlaying ? appPalette.accent : IslandTheme.tertiaryText)
                         .frame(width: 5, height: 5)
                 } else {
                     Circle()
@@ -160,6 +171,7 @@ struct CompactArtworkThumbnail: View {
     let artwork: NSImage?
     let size: CGFloat
     let cornerRadius: CGFloat
+    var placeholderAccent: Color = IslandTheme.accentCoral
 
     var body: some View {
         Group {
@@ -170,10 +182,10 @@ struct CompactArtworkThumbnail: View {
                     .aspectRatio(contentMode: .fill)
             } else {
                 ZStack {
-                    IslandTheme.accentCoral.opacity(0.20)
+                    placeholderAccent.opacity(0.22)
                     Image(systemName: "music.note")
                         .font(.system(size: max(8, size * 0.52), weight: .semibold))
-                        .foregroundStyle(IslandTheme.accentCoral)
+                        .foregroundStyle(placeholderAccent)
                 }
             }
         }

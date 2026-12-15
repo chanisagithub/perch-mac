@@ -55,9 +55,10 @@ struct MediaStreamParser {
             return .cleared
         }
 
-        let bundleID = (state["bundleIdentifier"] as? String)
-            ?? (state["parentApplicationBundleIdentifier"] as? String)
-            ?? ""
+        let bundleID = AppAppearanceResolver.effectiveBundleIdentifier(
+            bundleID: state["bundleIdentifier"] as? String,
+            parentBundleID: state["parentApplicationBundleIdentifier"] as? String
+        )
         guard !bundleID.isEmpty else {
             return .cleared
         }

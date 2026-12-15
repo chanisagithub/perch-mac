@@ -67,6 +67,7 @@ struct IslandRootView: View {
                     activeEvent: model.snapshot.activeEvent,
                     nowPlaying: model.nowPlaying,
                     agentSessions: model.agentSessions,
+                    appPalette: model.activeAppPalette,
                     showIdlePillOnNotchless: model.showIdlePillOnNotchless
                 )
             case .peek:
@@ -74,7 +75,8 @@ struct IslandRootView: View {
                     layout: layout,
                     event: model.snapshot.activeEvent,
                     nowPlaying: model.nowPlaying,
-                    volume: model.volume
+                    volume: model.volume,
+                    appPalette: model.activeAppPalette
                 )
             case .expanded:
                 ExpandedContentView(
@@ -87,6 +89,9 @@ struct IslandRootView: View {
                     activeLyric: model.activeLyric,
                     weatherStatus: model.weatherStatus,
                     temperatureUnit: model.temperatureUnit,
+                    appPalette: model.activeAppPalette,
+                    matchActiveAppAppearance: model.matchActiveAppAppearance,
+                    activeAgentAppIcon: model.activeAgentAppIcon,
                     onTogglePin: { model.onTogglePin?() },
                     onOpenSettings: { model.onOpenSettings?() },
                     onDismissEvent: { id in model.onDismissEvent?(id) },
@@ -95,6 +100,10 @@ struct IslandRootView: View {
                 )
             }
         }
+
+        let rimColor: Color = (model.matchActiveAppAppearance && model.activeAppPalette != .perchDefault && presentation != .compact)
+            ? model.activeAppPalette.subtleIslandRim
+            : IslandTheme.rimStroke
 
         if layout.hasNotch {
             let flare: CGFloat = presentation == .expanded ? 14 : (presentation == .peek ? 10 : ScreenGeometryCalculator.notchTopFlareCompact)
@@ -107,7 +116,7 @@ struct IslandRootView: View {
                     .fill(IslandTheme.surfaceNotchBlack)
                     .overlay {
                         if showBorderAndShadow {
-                            shape.stroke(IslandTheme.rimStroke, lineWidth: 0.6)
+                            shape.stroke(rimColor, lineWidth: 0.7)
                         }
                     }
                     .shadow(
@@ -129,7 +138,7 @@ struct IslandRootView: View {
                     .fill(hideVisualIdlePill ? Color.black : IslandTheme.surfaceObsidian)
                     .overlay {
                         if !hideVisualIdlePill {
-                            shape.strokeBorder(IslandTheme.rimStroke, lineWidth: 0.6)
+                            shape.strokeBorder(rimColor, lineWidth: 0.7)
                         }
                     }
                     .shadow(

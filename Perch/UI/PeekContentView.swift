@@ -6,6 +6,7 @@ struct PeekContentView: View {
     let event: IslandEvent?
     let nowPlaying: NowPlayingViewState?
     let volume: VolumeSnapshot?
+    let appPalette: AppColorPalette
 
     private var isNowPlayingPeek: Bool {
         if case .nowPlaying = event?.kind, nowPlaying != nil { return true }
@@ -24,7 +25,12 @@ struct PeekContentView: View {
             HStack(spacing: 8) {
                 HStack(spacing: 6) {
                     if isNowPlayingPeek, let media = nowPlaying {
-                        CompactArtworkThumbnail(artwork: media.artwork, size: 20, cornerRadius: 5)
+                        CompactArtworkThumbnail(
+                            artwork: media.artwork,
+                            size: 20,
+                            cornerRadius: 5,
+                            placeholderAccent: appPalette.accent
+                        )
                     } else {
                         Image(systemName: event?.kind.symbolName ?? "bird")
                             .font(.system(size: 11.5, weight: .semibold))
@@ -74,7 +80,12 @@ struct PeekContentView: View {
         } else {
             HStack(spacing: 10) {
                 if isNowPlayingPeek, let media = nowPlaying {
-                    CompactArtworkThumbnail(artwork: media.artwork, size: 26, cornerRadius: 6)
+                    CompactArtworkThumbnail(
+                        artwork: media.artwork,
+                        size: 26,
+                        cornerRadius: 6,
+                        placeholderAccent: appPalette.accent
+                    )
                 } else {
                     Image(systemName: event?.kind.symbolName ?? "bird")
                         .font(.system(size: 13, weight: .semibold))
@@ -124,6 +135,9 @@ struct PeekContentView: View {
     }
 
     private func resolvedAccentColor() -> Color {
+        if case .nowPlaying = event?.kind {
+            return appPalette.accent
+        }
         if case let .power(_, _, level, isCharging) = event?.kind {
             if isCharging { return IslandTheme.accentMint }
             if let level, level <= 0.20 { return IslandTheme.accentCoral }

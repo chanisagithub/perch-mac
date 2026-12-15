@@ -255,6 +255,9 @@ struct SettingsView: View {
 
                 Toggle("Always reduce motion", isOn: $settings.alwaysReduceMotion)
                     .help("Perch always respects macOS System Settings → Accessibility → Reduce motion automatically.")
+
+                Toggle("Match active app colors & icon", isOn: $settings.matchActiveAppAppearance)
+                    .help("Adapts island accent colors and replaces the header icon with the active app's native icon (e.g. Spotify, Music, Safari).")
             }
 
             Section("Startup") {

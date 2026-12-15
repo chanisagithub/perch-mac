@@ -45,6 +45,8 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
     private var lastWeatherCity: String
     private var lastBottomCornerRadius: Int
     private var lastPresentation: IslandPresentationState = .compact
+    private var lastPrimaryAgentKind: CodingAgentKind?
+    private var agentIconTask: Task<Void, Never>?
     private var hoverWorkItem: DispatchWorkItem?
     private var deadlineWorkItem: DispatchWorkItem?
     private var isStarted: Bool = false
@@ -64,6 +66,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
             showIdlePillOnNotchless: store.showIdlePillOnNotchless
         )
         self.viewModel.temperatureUnit = store.weatherTemperatureUnit
+        self.viewModel.matchActiveAppAppearance = store.matchActiveAppAppearance
         super.init()
 
         self.moduleHost = ModuleHost { [weak self] moduleID, action in
@@ -146,6 +149,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
                     server: AgentHookServer(),
                     onSessionsChanged: { [weak self] sessions in
                         self?.viewModel.agentSessions = sessions
+                        self?.syncPrimaryAgentAppIcon(sessions.first?.agent)
                     },
                     onHealthChanged: { [weak self] health in
                         self?.viewModel.agentListenerHealth = health
@@ -244,6 +248,8 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
 
         cancelHoverWork()
         cancelDeadlineWork()
+        agentIconTask?.cancel()
+        agentIconTask = nil
         moduleHost.stopAll()
         geometryMonitor.stop()
 
@@ -545,6 +551,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
     private func handleSettingsChanged() {
         viewModel.showIdlePillOnNotchless = settings.showIdlePillOnNotchless
         viewModel.temperatureUnit = settings.weatherTemperatureUnit
+        viewModel.matchActiveAppAppearance = settings.matchActiveAppAppearance
         syncReduceMotion()
 
         let displaySettingsChanged =
@@ -587,6 +594,35 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
 
     private func syncReduceMotion() {
         viewModel.reduceMotion = settings.alwaysReduceMotion || systemReduceMotion
+    }
+
+    private func syncPrimaryAgentAppIcon(_ agent: CodingAgentKind?) {
+        guard agent != lastPrimaryAgentKind else { return }
+        lastPrimaryAgentKind = agent
+        agentIconTask?.cancel()
+        agentIconTask = nil
+
+        guard let agent else {
+            viewModel.activeAgentAppIcon = nil
+            return
+        }
+
+        let bundleID = AppAppearanceResolver.preferredBundleIdentifier(for: agent)
+        agentIconTask = Task { [weak self] in
+            let cgIcon = await AppIconResolver.shared.icon(forBundleIdentifier: bundleID)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self, self.lastPrimaryAgentKind == agent else { return }
+                if let cgIcon {
+                    self.viewModel.activeAgentAppIcon = NSImage(
+                        cgImage: cgIcon,
+                        size: NSSize(width: cgIcon.width, height: cgIcon.height)
+                    )
+                } else {
+                    self.viewModel.activeAgentAppIcon = nil
+                }
+            }
+        }
     }
 
     private func menuBarStatusLine() -> String {

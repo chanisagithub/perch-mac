@@ -35,6 +35,7 @@ final class SettingsStore {
         static let hideInFullScreenOnNotchless = "perch.hideInFullScreenOnNotchless"
         static let showIdlePillOnNotchless = "perch.showIdlePillOnNotchless"
         static let alwaysReduceMotion = "perch.alwaysReduceMotion"
+        static let matchActiveAppAppearance = "perch.appearance.matchActiveApp"
         static let enableNowPlaying = "perch.module.nowPlaying.enabled"
         static let peekOnTrackChange = "perch.module.nowPlaying.peekOnTrackChange"
         static let enableCodingAgents = "perch.module.agents.enabled"
@@ -104,6 +105,15 @@ final class SettingsStore {
         didSet {
             guard alwaysReduceMotion != oldValue else { return }
             defaults.set(alwaysReduceMotion, forKey: Key.alwaysReduceMotion)
+            onChange?()
+        }
+    }
+
+    /// Adapts island accent colors and header icon to the active app (e.g. Spotify green + icon).
+    var matchActiveAppAppearance: Bool {
+        didSet {
+            guard matchActiveAppAppearance != oldValue else { return }
+            defaults.set(matchActiveAppAppearance, forKey: Key.matchActiveAppAppearance)
             onChange?()
         }
     }
@@ -253,6 +263,12 @@ final class SettingsStore {
             self.alwaysReduceMotion = defaults.bool(forKey: Key.alwaysReduceMotion)
         } else {
             self.alwaysReduceMotion = false
+        }
+
+        if defaults.object(forKey: Key.matchActiveAppAppearance) != nil {
+            self.matchActiveAppAppearance = defaults.bool(forKey: Key.matchActiveAppAppearance)
+        } else {
+            self.matchActiveAppAppearance = true
         }
 
         if defaults.object(forKey: Key.enableNowPlaying) != nil {

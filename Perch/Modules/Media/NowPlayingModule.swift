@@ -7,6 +7,7 @@ import OSLog
 struct NowPlayingViewState {
     let track: NowPlayingTrack
     let artwork: NSImage?
+    let appIcon: NSImage?
     let displayedElapsed: TimeInterval
 
     var progress: Double {
@@ -36,6 +37,9 @@ final class NowPlayingModule: IslandModule {
     private var publishAction: (@MainActor (ModuleAction) -> Void)?
     private var currentTrack: NowPlayingTrack?
     private var currentArtwork: NSImage?
+    private var currentAppIconBundleID: String?
+    private var currentAppIcon: NSImage?
+    private var appIconTask: Task<Void, Never>?
     private var lastAnnouncedTrackID: String?
     private var isProgressVisible: Bool = false
     private var progressTimer: DispatchSourceTimer?
@@ -81,10 +85,14 @@ final class NowPlayingModule: IslandModule {
         isStarted = false
 
         stopProgressTimer()
+        appIconTask?.cancel()
+        appIconTask = nil
         provider.stop()
 
         currentTrack = nil
         currentArtwork = nil
+        currentAppIconBundleID = nil
+        currentAppIcon = nil
         lastAnnouncedTrackID = nil
         publishAction = nil
 
@@ -108,7 +116,12 @@ final class NowPlayingModule: IslandModule {
         // Optimistically reflect seek position immediately while the command dispatches off-main.
         if case let .seek(seconds) = command, let track = currentTrack {
             let clamped = track.duration > 0 ? min(max(0, seconds), track.duration) : max(0, seconds)
-            onViewStateChanged(NowPlayingViewState(track: track, artwork: currentArtwork, displayedElapsed: clamped))
+            onViewStateChanged(NowPlayingViewState(
+                track: track,
+                artwork: currentArtwork,
+                appIcon: currentAppIcon,
+                displayedElapsed: clamped
+            ))
         }
 
         provider.send(command)
@@ -125,9 +138,13 @@ final class NowPlayingModule: IslandModule {
 
         guard let track = update.track else {
             stopProgressTimer()
+            appIconTask?.cancel()
+            appIconTask = nil
             let hadTrack = currentTrack != nil
             currentTrack = nil
             currentArtwork = nil
+            currentAppIconBundleID = nil
+            currentAppIcon = nil
             lastAnnouncedTrackID = nil
             onViewStateChanged(nil)
             if hadTrack {
@@ -139,6 +156,12 @@ final class NowPlayingModule: IslandModule {
         let previousTrackID = currentTrack?.trackID
         let isNewTrack = previousTrackID != track.trackID
         currentTrack = track
+
+        if currentAppIconBundleID != track.bundleIdentifier {
+            currentAppIconBundleID = track.bundleIdentifier
+            currentAppIcon = nil
+            resolveAppIconOffMain(forBundleID: track.bundleIdentifier)
+        }
 
         if update.artworkChanged {
             if let cgImage = update.artwork {
@@ -184,7 +207,32 @@ final class NowPlayingModule: IslandModule {
             return
         }
         let elapsed = track.estimatedElapsed(at: now)
-        onViewStateChanged(NowPlayingViewState(track: track, artwork: currentArtwork, displayedElapsed: elapsed))
+        onViewStateChanged(NowPlayingViewState(
+            track: track,
+            artwork: currentArtwork,
+            appIcon: currentAppIcon,
+            displayedElapsed: elapsed
+        ))
+    }
+
+    private func resolveAppIconOffMain(forBundleID bundleID: String) {
+        appIconTask?.cancel()
+        appIconTask = Task { [weak self] in
+            let cgIcon = await AppIconResolver.shared.icon(forBundleIdentifier: bundleID)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self, self.isStarted, self.currentAppIconBundleID == bundleID else { return }
+                if let cgIcon {
+                    self.currentAppIcon = NSImage(
+                        cgImage: cgIcon,
+                        size: NSSize(width: cgIcon.width, height: cgIcon.height)
+                    )
+                } else {
+                    self.currentAppIcon = nil
+                }
+                self.emitCurrentViewState(now: Date())
+            }
+        }
     }
 
     private func reconcileProgressTimer() {

@@ -11,6 +11,9 @@ struct ExpandedContentView: View {
     let activeLyric: ActiveLyric?
     let weatherStatus: WeatherStatus
     let temperatureUnit: TemperatureUnit
+    let appPalette: AppColorPalette
+    let matchActiveAppAppearance: Bool
+    let activeAgentAppIcon: NSImage?
     let onTogglePin: () -> Void
     let onOpenSettings: () -> Void
     let onDismissEvent: (String) -> Void
@@ -49,18 +52,23 @@ struct ExpandedContentView: View {
     }
 
     private var headerRow: some View {
-        HStack(spacing: 8) {
-            PerchLogoBadge(size: 16)
+        let usesCustomAppAccent = matchActiveAppAppearance && appPalette != .perchDefault
+
+        return HStack(spacing: 8) {
+            headerLeadingIcon
 
             if let badge = headerBadgeText {
                 Text(badge)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(IslandTheme.secondaryText)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(usesCustomAppAccent ? appPalette.accent : IslandTheme.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
-                    .background(IslandTheme.surfaceCard, in: Capsule())
+                    .background(
+                        usesCustomAppAccent ? appPalette.accent.opacity(0.16) : IslandTheme.surfaceCard,
+                        in: Capsule()
+                    )
             }
 
             Spacer(minLength: 6)
@@ -75,7 +83,7 @@ struct ExpandedContentView: View {
 
             headerIconButton(
                 systemName: snapshot.isPinnedExpanded ? "pin.fill" : "pin",
-                tint: snapshot.isPinnedExpanded ? IslandTheme.accentCoral : IslandTheme.secondaryText,
+                tint: snapshot.isPinnedExpanded ? appPalette.accent : IslandTheme.secondaryText,
                 helpText: snapshot.isPinnedExpanded ? "Unpin island" : "Keep island expanded",
                 action: onTogglePin
             )
@@ -86,6 +94,31 @@ struct ExpandedContentView: View {
                 helpText: "Open Perch Settings",
                 action: onOpenSettings
             )
+        }
+    }
+
+    @ViewBuilder
+    private var headerLeadingIcon: some View {
+        if matchActiveAppAppearance, let appIcon = resolvedHeaderAppIcon {
+            Image(nsImage: appIcon)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 18, height: 18)
+                .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+        } else {
+            PerchLogoBadge(size: 16)
+        }
+    }
+
+    private var resolvedHeaderAppIcon: NSImage? {
+        switch snapshot.activeEvent?.kind {
+        case .nowPlaying:
+            return nowPlaying?.appIcon
+        case .agent:
+            return activeAgentAppIcon
+        default:
+            return nil
         }
     }
 
@@ -258,10 +291,18 @@ struct ExpandedContentView: View {
 
     private func nowPlayingCard(_ media: NowPlayingViewState) -> some View {
         let track = media.track
+        let palette = matchActiveAppAppearance
+            ? AppAppearanceResolver.palette(forBundleIdentifier: track.bundleIdentifier)
+            : .perchDefault
 
         return VStack(spacing: 8) {
             HStack(spacing: 12) {
-                CompactArtworkThumbnail(artwork: media.artwork, size: 50, cornerRadius: 10)
+                CompactArtworkThumbnail(
+                    artwork: media.artwork,
+                    size: 50,
+                    cornerRadius: 10,
+                    placeholderAccent: palette.accent
+                )
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.title)
@@ -295,9 +336,9 @@ struct ExpandedContentView: View {
                     } label: {
                         Image(systemName: track.isPlaying ? "pause.fill" : "play.fill")
                             .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(Color.black)
+                            .foregroundStyle(palette.buttonForeground)
                             .frame(width: 30, height: 30)
-                            .background(IslandTheme.accentCoral, in: Circle())
+                            .background(palette.accent, in: Circle())
                     }
                     .buttonStyle(.plain)
                     .disabled(!track.canPlayPause)
@@ -319,6 +360,7 @@ struct ExpandedContentView: View {
                 elapsed: media.displayedElapsed,
                 duration: track.duration,
                 canSeek: track.canSeek,
+                accentColor: palette.accent,
                 onSeek: { seconds in
                     onMediaCommand(.seek(seconds))
                 }
@@ -337,10 +379,25 @@ struct ExpandedContentView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        .background(IslandTheme.surfaceCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background {
+            ZStack {
+                IslandTheme.surfaceCard
+                if matchActiveAppAppearance && palette != .perchDefault {
+                    LinearGradient(
+                        colors: [palette.subtleCardTint, Color.clear],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(IslandTheme.surfaceCardStroke, lineWidth: 0.5)
+                .strokeBorder(
+                    (matchActiveAppAppearance && palette != .perchDefault) ? palette.subtleCardStroke : IslandTheme.surfaceCardStroke,
+                    lineWidth: 0.6
+                )
         )
     }
 
@@ -599,6 +656,7 @@ private struct MediaProgressBar: View {
     let elapsed: TimeInterval
     let duration: TimeInterval
     let canSeek: Bool
+    let accentColor: Color
     let onSeek: (TimeInterval) -> Void
 
     @State private var dragProgress: Double?
@@ -633,7 +691,7 @@ private struct MediaProgressBar: View {
                         .frame(height: 4)
 
                     Capsule()
-                        .fill(IslandTheme.accentCoral)
+                        .fill(accentColor)
                         .frame(width: fillWidth, height: 4)
                 }
                 .frame(maxHeight: .infinity)

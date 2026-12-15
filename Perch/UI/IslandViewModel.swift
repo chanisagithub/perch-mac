@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 
@@ -9,10 +10,12 @@ final class IslandViewModel {
     var layout: IslandScreenLayout?
     var reduceMotion: Bool
     var showIdlePillOnNotchless: Bool
+    var matchActiveAppAppearance: Bool = true
     var nowPlaying: NowPlayingViewState?
     var mediaProviderHealth: MediaProviderHealth = .stopped
     var agentSessions: [AgentSession] = []
     var agentListenerHealth: AgentListenerHealth = .stopped
+    var activeAgentAppIcon: NSImage?
     var battery: BatterySnapshot?
     var volume: VolumeSnapshot?
     var activeLyric: ActiveLyric?
@@ -24,6 +27,24 @@ final class IslandViewModel {
     var onDismissEvent: (@MainActor (String) -> Void)?
     var onMediaCommand: (@MainActor (MediaCommand) -> Void)?
     var onDismissAgentSession: (@MainActor (String) -> Void)?
+
+    var activeAppPalette: AppColorPalette {
+        guard matchActiveAppAppearance else { return .perchDefault }
+
+        switch snapshot.activeEvent?.kind {
+        case .nowPlaying:
+            if let bundleID = nowPlaying?.track.bundleIdentifier {
+                return AppAppearanceResolver.palette(forBundleIdentifier: bundleID)
+            }
+        case .agent:
+            if let primary = agentSessions.first {
+                return AppAppearanceResolver.palette(for: primary.agent)
+            }
+        default:
+            break
+        }
+        return .perchDefault
+    }
 
     init(
         snapshot: IslandStateSnapshot,

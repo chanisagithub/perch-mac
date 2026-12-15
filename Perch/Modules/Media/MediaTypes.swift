@@ -52,14 +52,26 @@ struct NowPlayingTrack: Equatable, Sendable {
             return "Spotify"
         case "com.apple.Music":
             return "Music"
+        case "com.apple.Podcasts":
+            return "Podcasts"
+        case "com.apple.TV":
+            return "TV"
         case "com.apple.Safari", "com.apple.WebKit.GPU":
             return "Safari"
         case "com.google.Chrome":
             return "Chrome"
         case "company.thebrowser.Browser":
             return "Arc"
-        case "com.apple.Podcasts":
-            return "Podcasts"
+        case "com.brave.Browser":
+            return "Brave"
+        case "org.mozilla.firefox":
+            return "Firefox"
+        case "org.videolan.vlc":
+            return "VLC"
+        case "com.colliderli.iina":
+            return "IINA"
+        case "com.tidal.desktop":
+            return "TIDAL"
         default:
             let tail = bundleIdentifier.split(separator: ".").last.map(String.init) ?? "Media"
             return tail.isEmpty ? "Media" : tail
