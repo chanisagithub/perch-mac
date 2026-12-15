@@ -48,6 +48,24 @@ To run unit tests:
 xcodebuild -project Perch.xcodeproj -scheme Perch -derivedDataPath build/DerivedData test
 ```
 
+## Packaging a DMG for Distribution
+
+Build a compressed drag-to-Applications disk image (`dist/Perch-<version>-arm64.dmg` + `.sha256`):
+
+```bash
+./Scripts/create-dmg.sh
+```
+
+For public distribution without macOS Gatekeeper warnings, sign with a **Developer ID Application** certificate (Apple Developer Program) and notarize via `notarytool`:
+
+```bash
+SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
+NOTARY_PROFILE="perch-notary" \
+./Scripts/create-dmg.sh
+```
+
+> **Note:** Builds created without a `Developer ID Application` certificate are ad-hoc signed. They run immediately on the build machine; on another Mac after downloading from the web, macOS Gatekeeper requires approving the app in **System Settings → Privacy & Security → Open Anyway**.
+
 ## Architecture
 
 - **IslandWindow** (`Perch/Window/IslandWindow.swift`): Non-activating borderless `NSPanel` above the menu bar, on all Spaces and beside full-screen apps. Keeps one fixed-size transparent canvas per display; clicks outside the active island shape pass through.

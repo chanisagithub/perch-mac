@@ -1,6 +1,9 @@
 # Xcode & Build Artifacts
 build/
+dist/
 DerivedData/
+*.dmg
+*.dmg.sha256
 *.xcarchive
 *.ipa
 *.dSYM.zip
