@@ -8,6 +8,7 @@ struct PeekContentView: View {
     let volume: VolumeSnapshot?
     let appPalette: AppColorPalette
     let usesLiquidGlass: Bool
+    var reduceMotion: Bool = false
 
     private var isNowPlayingPeek: Bool {
         if case .nowPlaying = event?.kind, nowPlaying != nil { return true }
@@ -56,13 +57,15 @@ struct PeekContentView: View {
                         MiniLevelBar(
                             value: vol.isMuted ? 0 : vol.volume,
                             fill: vol.isMuted ? IslandTheme.tertiaryText : IslandTheme.primaryText,
-                            usesLiquidGlass: usesLiquidGlass
+                            usesLiquidGlass: usesLiquidGlass,
+                            reduceMotion: reduceMotion
                         )
                         .frame(width: 42, height: 4)
 
                         Text(vol.isMuted ? "0%" : "\(vol.percentage)%")
                             .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                             .foregroundStyle(IslandTheme.secondaryText)
+                            .contentTransition(.numericText())
                     } else {
                         if let secondary = event?.kind.secondaryLabel {
                             Text(secondary)
@@ -111,7 +114,8 @@ struct PeekContentView: View {
                     MiniLevelBar(
                         value: vol.isMuted ? 0 : vol.volume,
                         fill: vol.isMuted ? IslandTheme.tertiaryText : IslandTheme.accentCoral,
-                        usesLiquidGlass: usesLiquidGlass
+                        usesLiquidGlass: usesLiquidGlass,
+                        reduceMotion: reduceMotion
                     )
                     .frame(maxWidth: .infinity)
                     .frame(height: 5)
@@ -119,6 +123,7 @@ struct PeekContentView: View {
                     Text(vol.isMuted ? "Muted" : "\(vol.percentage)%")
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
                         .foregroundStyle(IslandTheme.secondaryText)
+                        .contentTransition(.numericText())
                 } else {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(event?.kind.primaryLabel ?? "")
@@ -165,10 +170,13 @@ struct MiniLevelBar: View {
     let value: Double
     let fill: Color
     var usesLiquidGlass: Bool = false
+    var reduceMotion: Bool = false
 
     var body: some View {
         GeometryReader { geo in
             let clamped = min(max(value, 0), 1)
+            let fillWidth = geo.size.width * clamped
+
             ZStack(alignment: .leading) {
                 Capsule()
                     .fill(Color.white.opacity(usesLiquidGlass ? 0.14 : 0.16))
@@ -181,7 +189,7 @@ struct MiniLevelBar: View {
 
                 Capsule()
                     .fill(fill)
-                    .frame(width: geo.size.width * clamped)
+                    .frame(width: fillWidth)
                     .overlay {
                         if usesLiquidGlass && clamped > 0.02 {
                             Capsule()
@@ -192,10 +200,11 @@ struct MiniLevelBar: View {
                                         endPoint: .bottom
                                     )
                                 )
-                                .frame(width: geo.size.width * clamped)
+                                .frame(width: fillWidth)
                         }
                     }
             }
+            .animation(reduceMotion ? .none : .easeOut(duration: 0.16), value: clamped)
         }
     }
 }

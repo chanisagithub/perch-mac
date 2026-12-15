@@ -294,3 +294,73 @@ extension View {
         }
     }
 }
+
+/// Shared spring motion curves for island presentation transitions.
+enum IslandMotion {
+    static func transitionAnimation(
+        for presentation: IslandPresentationState,
+        reduceMotion: Bool
+    ) -> Animation {
+        if reduceMotion {
+            return .easeOut(duration: 0.14)
+        }
+        switch presentation {
+        case .expanded:
+            return .spring(response: 0.38, dampingFraction: 0.78, blendDuration: 0.08)
+        case .peek:
+            return .spring(response: 0.34, dampingFraction: 0.80, blendDuration: 0.06)
+        case .compact, .hidden:
+            return .spring(response: 0.30, dampingFraction: 0.86, blendDuration: 0.06)
+        }
+    }
+}
+
+/// Lightweight tactile button style with subtle hover lift and spring press feedback.
+/// Event-driven only (zero timers); collapses to instant response when Reduce Motion is active.
+struct PerchInteractiveButtonStyle: ButtonStyle {
+    let reduceMotion: Bool
+    var hoverScale: CGFloat = 1.07
+    var pressScale: CGFloat = 0.91
+
+    func makeBody(configuration: Configuration) -> some View {
+        InteractiveButtonBody(
+            configuration: configuration,
+            reduceMotion: reduceMotion,
+            hoverScale: hoverScale,
+            pressScale: pressScale
+        )
+    }
+
+    private struct InteractiveButtonBody: View {
+        let configuration: Configuration
+        let reduceMotion: Bool
+        let hoverScale: CGFloat
+        let pressScale: CGFloat
+
+        @State private var isHovering: Bool = false
+
+        var body: some View {
+            let scale: CGFloat = {
+                if reduceMotion { return 1.0 }
+                if configuration.isPressed { return pressScale }
+                if isHovering { return hoverScale }
+                return 1.0
+            }()
+
+            configuration.label
+                .scaleEffect(scale)
+                .brightness(configuration.isPressed ? -0.04 : (isHovering ? 0.05 : 0.0))
+                .animation(
+                    reduceMotion ? .none : .spring(response: 0.22, dampingFraction: 0.72),
+                    value: configuration.isPressed
+                )
+                .animation(
+                    reduceMotion ? .none : .spring(response: 0.25, dampingFraction: 0.78),
+                    value: isHovering
+                )
+                .onHover { hovering in
+                    isHovering = hovering
+                }
+        }
+    }
+}

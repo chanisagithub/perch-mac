@@ -427,10 +427,18 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         let snapshot = stateMachine.snapshot
         let previousPresentation = lastPresentation
         lastPresentation = snapshot.presentation
-        viewModel.snapshot = snapshot
 
         if effect.presentationChanged || effect.activeEventChanged {
+            let animation = IslandMotion.transitionAnimation(
+                for: snapshot.presentation,
+                reduceMotion: viewModel.reduceMotion
+            )
+            withAnimation(animation) {
+                viewModel.snapshot = snapshot
+            }
             syncWindowVisibilityAndTracking()
+        } else {
+            viewModel.snapshot = snapshot
         }
 
         if snapshot.presentation == .expanded, previousPresentation != .expanded {

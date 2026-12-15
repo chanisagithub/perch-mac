@@ -14,6 +14,7 @@ struct ExpandedContentView: View {
     let appPalette: AppColorPalette
     let matchActiveAppAppearance: Bool
     let usesLiquidGlass: Bool
+    var reduceMotion: Bool = false
     let activeAgentAppIcon: NSImage?
     let onTogglePin: () -> Void
     let onOpenSettings: () -> Void
@@ -142,6 +143,7 @@ struct ExpandedContentView: View {
             Text(temperatureUnit.format(weather.temperatureC))
                 .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                 .foregroundStyle(IslandTheme.secondaryText)
+                .contentTransition(.numericText())
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
@@ -160,6 +162,7 @@ struct ExpandedContentView: View {
             Text("\(battery.percentage)%")
                 .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                 .foregroundStyle(IslandTheme.secondaryText)
+                .contentTransition(.numericText())
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
@@ -265,7 +268,7 @@ struct ExpandedContentView: View {
                     .frame(width: 18, height: 18)
                     .perchGlassCircleButton(usesLiquidGlass: usesLiquidGlass, fallbackFill: Color.white.opacity(0.06))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PerchInteractiveButtonStyle(reduceMotion: reduceMotion))
             .help("Dismiss session")
         }
         .padding(.horizontal, 6)
@@ -327,6 +330,9 @@ struct ExpandedContentView: View {
                     placeholderAccent: palette.accent,
                     usesLiquidGlass: usesLiquidGlass
                 )
+                .id(track.trackID)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.92)))
+                .animation(reduceMotion ? .none : .smooth(duration: 0.28), value: track.trackID)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.title)
@@ -344,6 +350,7 @@ struct ExpandedContentView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .animation(reduceMotion ? .none : .easeOut(duration: 0.22), value: track.trackID)
 
                 GlassEffectContainer(spacing: 6) {
                     HStack(spacing: 5) {
@@ -362,6 +369,7 @@ struct ExpandedContentView: View {
                             Image(systemName: track.isPlaying ? "pause.fill" : "play.fill")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(palette.buttonForeground)
+                                .contentTransition(.symbolEffect(.replace))
                                 .frame(width: 32, height: 32)
                                 .perchGlassCircleButton(
                                     usesLiquidGlass: usesLiquidGlass,
@@ -370,7 +378,7 @@ struct ExpandedContentView: View {
                                     fallbackFill: palette.accent
                                 )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PerchInteractiveButtonStyle(reduceMotion: reduceMotion))
                         .disabled(!track.canPlayPause)
                         .opacity(track.canPlayPause ? 1.0 : 0.4)
                         .help(track.isPlaying ? "Pause" : "Play")
@@ -393,19 +401,33 @@ struct ExpandedContentView: View {
                 canSeek: track.canSeek,
                 accentColor: palette.accent,
                 usesLiquidGlass: usesLiquidGlass,
+                reduceMotion: reduceMotion,
                 onSeek: { seconds in
                     onMediaCommand(.seek(seconds))
                 }
             )
 
             if let activeLyric {
-                Text(activeLyric.current.text)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(IslandTheme.primaryText.opacity(0.90))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 1)
+                ZStack(alignment: .leading) {
+                    Text(activeLyric.current.text)
+                        .id(activeLyric.current.time)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(IslandTheme.primaryText.opacity(0.90))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .transition(
+                            reduceMotion
+                                ? .opacity
+                                : .asymmetric(
+                                    insertion: .opacity.combined(with: .offset(y: 6)),
+                                    removal: .opacity.combined(with: .offset(y: -6))
+                                )
+                        )
+                }
+                .clipped()
+                .padding(.top, 1)
+                .animation(reduceMotion ? .none : .easeOut(duration: 0.24), value: activeLyric.current.time)
             }
         }
         .padding(.horizontal, 12)
@@ -428,7 +450,7 @@ struct ExpandedContentView: View {
                 .frame(width: 26, height: 26)
                 .perchGlassCircleButton(usesLiquidGlass: usesLiquidGlass)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PerchInteractiveButtonStyle(reduceMotion: reduceMotion))
         .disabled(!enabled)
         .opacity(enabled ? 1.0 : 0.35)
         .help(helpText)
@@ -483,11 +505,11 @@ struct ExpandedContentView: View {
                         .frame(width: 22, height: 22)
                         .perchGlassCircleButton(usesLiquidGlass: usesLiquidGlass)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PerchInteractiveButtonStyle(reduceMotion: reduceMotion))
             }
 
             if let level {
-                MiniLevelBar(value: level, fill: accent, usesLiquidGlass: usesLiquidGlass)
+                MiniLevelBar(value: level, fill: accent, usesLiquidGlass: usesLiquidGlass, reduceMotion: reduceMotion)
                     .frame(height: 5)
             }
         }
@@ -536,10 +558,10 @@ struct ExpandedContentView: View {
                         .frame(width: 22, height: 22)
                         .perchGlassCircleButton(usesLiquidGlass: usesLiquidGlass)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PerchInteractiveButtonStyle(reduceMotion: reduceMotion))
             }
 
-            MiniLevelBar(value: vol.isMuted ? 0 : vol.volume, fill: fill, usesLiquidGlass: usesLiquidGlass)
+            MiniLevelBar(value: vol.isMuted ? 0 : vol.volume, fill: fill, usesLiquidGlass: usesLiquidGlass, reduceMotion: reduceMotion)
                 .frame(height: 5)
         }
         .padding(12)
@@ -593,14 +615,14 @@ struct ExpandedContentView: View {
             Button {
                 onDismissEvent(event.id)
             } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(IslandTheme.secondaryText)
-                    .frame(width: 22, height: 22)
-                    .perchGlassCircleButton(usesLiquidGlass: usesLiquidGlass)
-            }
-            .buttonStyle(.plain)
-            .help("Dismiss")
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(IslandTheme.secondaryText)
+                        .frame(width: 22, height: 22)
+                        .perchGlassCircleButton(usesLiquidGlass: usesLiquidGlass)
+                }
+                .buttonStyle(PerchInteractiveButtonStyle(reduceMotion: reduceMotion))
+                .help("Dismiss")
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -665,10 +687,11 @@ struct ExpandedContentView: View {
             Image(systemName: systemName)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(tint)
+                .contentTransition(.symbolEffect(.replace))
                 .frame(width: 24, height: 24)
                 .perchGlassCircleButton(usesLiquidGlass: usesLiquidGlass, tint: glassTint)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PerchInteractiveButtonStyle(reduceMotion: reduceMotion))
         .help(helpText)
     }
 }
@@ -680,6 +703,7 @@ private struct MediaProgressBar: View {
     let canSeek: Bool
     let accentColor: Color
     let usesLiquidGlass: Bool
+    var reduceMotion: Bool = false
     let onSeek: (TimeInterval) -> Void
 
     @State private var dragProgress: Double?
@@ -702,6 +726,7 @@ private struct MediaProgressBar: View {
             Text(MediaTimeFormatter.format(displayedSeconds))
                 .font(.system(size: 10, weight: .medium, design: .monospaced))
                 .foregroundStyle(IslandTheme.secondaryText)
+                .contentTransition(.numericText())
                 .frame(width: 34, alignment: .leading)
 
             GeometryReader { geo in
@@ -736,6 +761,10 @@ private struct MediaProgressBar: View {
                             }
                         }
                 }
+                .animation(
+                    (reduceMotion || dragProgress != nil) ? .none : .linear(duration: 0.25),
+                    value: effectiveProgress
+                )
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .gesture(

@@ -49,6 +49,10 @@ struct IslandRootView: View {
                 .animation(transitionAnimation(for: presentation), value: presentation)
                 .animation(transitionAnimation(for: presentation), value: hasActiveEvent)
                 .animation(transitionAnimation(for: presentation), value: hideVisualIdlePill)
+                .animation(
+                    model.reduceMotion ? .none : .easeInOut(duration: 0.32),
+                    value: model.activeAppPalette
+                )
             }
         }
     }
@@ -60,7 +64,11 @@ struct IslandRootView: View {
         hasActiveEvent: Bool,
         hideVisualIdlePill: Bool
     ) -> some View {
-        let content = Group {
+        let contentTransition: AnyTransition = model.reduceMotion
+            ? .opacity
+            : .opacity.combined(with: .scale(scale: 0.94, anchor: .top))
+
+        let content = ZStack {
             switch presentation {
             case .hidden:
                 EmptyView()
@@ -74,6 +82,7 @@ struct IslandRootView: View {
                     usesLiquidGlass: model.usesLiquidGlass,
                     showIdlePillOnNotchless: model.showIdlePillOnNotchless
                 )
+                .transition(.opacity)
             case .peek:
                 PeekContentView(
                     layout: layout,
@@ -81,8 +90,10 @@ struct IslandRootView: View {
                     nowPlaying: model.nowPlaying,
                     volume: model.volume,
                     appPalette: model.activeAppPalette,
-                    usesLiquidGlass: model.usesLiquidGlass
+                    usesLiquidGlass: model.usesLiquidGlass,
+                    reduceMotion: model.reduceMotion
                 )
+                .transition(contentTransition)
             case .expanded:
                 ExpandedContentView(
                     layout: layout,
@@ -97,6 +108,7 @@ struct IslandRootView: View {
                     appPalette: model.activeAppPalette,
                     matchActiveAppAppearance: model.matchActiveAppAppearance,
                     usesLiquidGlass: model.usesLiquidGlass,
+                    reduceMotion: model.reduceMotion,
                     activeAgentAppIcon: model.activeAgentAppIcon,
                     onTogglePin: { model.onTogglePin?() },
                     onOpenSettings: { model.onOpenSettings?() },
@@ -104,6 +116,7 @@ struct IslandRootView: View {
                     onMediaCommand: { command in model.onMediaCommand?(command) },
                     onDismissAgentSession: { id in model.onDismissAgentSession?(id) }
                 )
+                .transition(contentTransition)
             }
         }
 
@@ -120,150 +133,113 @@ struct IslandRootView: View {
             let radius: CGFloat = presentation == .expanded ? 24 : (presentation == .peek ? 15 : 10)
             let shape = NotchMergedShape(topFlare: flare, bottomRadius: radius)
             let showBorderAndShadow = presentation != .compact || hasActiveEvent
+            let isGlassActive = usesGlass && presentation != .compact
+            let shellGlass: Glass = isGlassActive ? .regular.tint(IslandTheme.glassShellTint) : .identity
 
-            if usesGlass && presentation != .compact {
-                ZStack {
-                    // Blend the top edge seamlessly into the matte black physical hardware notch
-                    // while letting the body below refract smoothly as smoked Liquid Glass.
-                    LinearGradient(
-                        stops: [
-                            .init(color: Color.black.opacity(0.92), location: 0.0),
-                            .init(color: Color.black.opacity(0.56), location: presentation == .expanded ? 0.22 : 0.48),
-                            .init(color: Color.black.opacity(0.14), location: 1.0),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
+            // Single unified view identity across compact <-> peek <-> expanded so SwiftUI smoothly
+            // spring-morphs width, height, topFlare, bottomRadius, and glass transition without popping.
+            ZStack {
+                // Solid notch-black base visible in collapsed state (zero backdrop compositing at idle)
+                // and when Liquid Glass is disabled or Reduce Transparency is active.
+                IslandTheme.surfaceNotchBlack
+                    .opacity(isGlassActive ? 0.0 : 1.0)
 
-                    if let customAccent {
-                        RadialGradient(
-                            colors: [customAccent.opacity(0.16), Color.clear],
-                            center: .topLeading,
-                            startRadius: 8,
-                            endRadius: presentation == .expanded ? 250 : 150
-                        )
-                    }
-
-                    content
-                }
-                .clipShape(shape)
-                .glassEffect(.regular.tint(IslandTheme.glassShellTint), in: shape)
-                .overlay {
-                    shape.stroke(
-                        IslandTheme.specularRimGradient(
-                            accent: customAccent,
-                            topOpacity: 0.28,
-                            bottomOpacity: 0.09
-                        ),
-                        lineWidth: 0.8
-                    )
-                }
-                .shadow(
-                    color: Color.black.opacity(presentation == .expanded ? 0.48 : 0.34),
-                    radius: presentation == .expanded ? 22 : 10,
-                    x: 0,
-                    y: presentation == .expanded ? 10 : 4
+                // Top-anchored black notch blend so the physical camera bezel merges seamlessly
+                // into the smoked Liquid Glass housing below when peeking or expanded.
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.black.opacity(0.92), location: 0.0),
+                        .init(color: Color.black.opacity(0.56), location: presentation == .expanded ? 0.22 : 0.48),
+                        .init(color: Color.black.opacity(0.14), location: 1.0),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
                 )
-            } else {
-                // Collapsed notched state stays pitch black to merge cleanly with the hardware bezel
-                // and avoid continuous backdrop compositing at idle.
-                ZStack {
-                    shape
-                        .fill(IslandTheme.surfaceNotchBlack)
-                        .overlay {
-                            if showBorderAndShadow {
-                                if usesGlass {
-                                    shape.stroke(
-                                        IslandTheme.specularRimGradient(
-                                            accent: customAccent,
-                                            topOpacity: 0.20,
-                                            bottomOpacity: 0.06
-                                        ),
-                                        lineWidth: 0.7
-                                    )
-                                } else {
-                                    shape.stroke(matteRimColor, lineWidth: 0.7)
-                                }
-                            }
-                        }
-                        .shadow(
-                            color: showBorderAndShadow ? Color.black.opacity(0.45) : .clear,
-                            radius: presentation == .expanded ? 18 : 8,
-                            x: 0,
-                            y: presentation == .expanded ? 8 : 3
-                        )
+                .opacity(isGlassActive ? 1.0 : 0.0)
 
-                    content
-                        .clipShape(shape)
-                }
+                RadialGradient(
+                    colors: [(customAccent ?? .clear).opacity(0.16), Color.clear],
+                    center: .topLeading,
+                    startRadius: 8,
+                    endRadius: presentation == .expanded ? 250 : 150
+                )
+                .opacity((isGlassActive && customAccent != nil) ? 1.0 : 0.0)
+
+                content
             }
+            .clipShape(shape)
+            .glassEffect(shellGlass, in: shape)
+            .overlay {
+                shape.stroke(
+                    usesGlass
+                        ? AnyShapeStyle(
+                            IslandTheme.specularRimGradient(
+                                accent: customAccent,
+                                topOpacity: isGlassActive ? 0.28 : 0.20,
+                                bottomOpacity: isGlassActive ? 0.09 : 0.06
+                            )
+                        )
+                        : AnyShapeStyle(matteRimColor),
+                    lineWidth: isGlassActive ? 0.8 : 0.7
+                )
+                .opacity(showBorderAndShadow ? 1.0 : 0.0)
+            }
+            .shadow(
+                color: showBorderAndShadow
+                    ? Color.black.opacity(presentation == .expanded ? 0.48 : (presentation == .peek ? 0.34 : 0.42))
+                    : .clear,
+                radius: presentation == .expanded ? (isGlassActive ? 22 : 18) : (presentation == .peek ? 10 : 8),
+                x: 0,
+                y: presentation == .expanded ? (isGlassActive ? 10 : 8) : (presentation == .peek ? 4 : 3)
+            )
         } else {
             let radius: CGFloat = presentation == .expanded ? 24 : (presentation == .peek ? 18 : 11)
             let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-            let useNotchlessGlass = usesGlass && !hideVisualIdlePill && (presentation != .compact || hasActiveEvent)
+            let isGlassActive = usesGlass && !hideVisualIdlePill && (presentation != .compact || hasActiveEvent)
+            let shellGlass: Glass = isGlassActive
+                ? (presentation == .compact ? .clear.tint(IslandTheme.glassShellTint) : .regular.tint(IslandTheme.glassShellTint))
+                : .identity
 
-            if useNotchlessGlass {
-                let glassStyle: Glass = presentation == .compact
-                    ? .clear.tint(IslandTheme.glassShellTint)
-                    : .regular.tint(IslandTheme.glassShellTint)
+            // Single unified view identity across all notchless states for butter-smooth spring morphs.
+            ZStack {
+                (hideVisualIdlePill ? Color.black : IslandTheme.surfaceObsidian)
+                    .opacity(isGlassActive ? 0.0 : 1.0)
 
-                ZStack {
-                    if let customAccent {
-                        RadialGradient(
-                            colors: [customAccent.opacity(presentation == .compact ? 0.14 : 0.18), Color.clear],
-                            center: .topLeading,
-                            startRadius: 4,
-                            endRadius: presentation == .expanded ? 240 : 120
-                        )
-                    }
-
-                    content
-                }
-                .clipShape(shape)
-                .glassEffect(glassStyle, in: shape)
-                .overlay {
-                    shape.strokeBorder(
-                        IslandTheme.specularRimGradient(
-                            accent: customAccent,
-                            topOpacity: 0.30,
-                            bottomOpacity: 0.09
-                        ),
-                        lineWidth: 0.8
-                    )
-                }
-                .shadow(
-                    color: Color.black.opacity(presentation == .expanded ? 0.45 : 0.28),
-                    radius: presentation == .expanded ? 20 : 8,
-                    x: 0,
-                    y: presentation == .expanded ? 9 : 3
+                RadialGradient(
+                    colors: [(customAccent ?? .clear).opacity(presentation == .compact ? 0.14 : 0.18), Color.clear],
+                    center: .topLeading,
+                    startRadius: 4,
+                    endRadius: presentation == .expanded ? 240 : 120
                 )
-            } else {
-                ZStack {
-                    shape
-                        .fill(hideVisualIdlePill ? Color.black : IslandTheme.surfaceObsidian)
-                        .overlay {
-                            if !hideVisualIdlePill {
-                                if usesGlass {
-                                    shape.strokeBorder(
-                                        IslandTheme.specularRimGradient(topOpacity: 0.22, bottomOpacity: 0.06),
-                                        lineWidth: 0.7
-                                    )
-                                } else {
-                                    shape.strokeBorder(matteRimColor, lineWidth: 0.7)
-                                }
-                            }
-                        }
-                        .shadow(
-                            color: hideVisualIdlePill ? .clear : Color.black.opacity(presentation == .expanded ? 0.45 : 0.25),
-                            radius: presentation == .expanded ? 18 : 6,
-                            x: 0,
-                            y: presentation == .expanded ? 8 : 2
-                        )
+                .opacity((isGlassActive && customAccent != nil) ? 1.0 : 0.0)
 
-                    content
-                        .clipShape(shape)
-                }
+                content
             }
+            .clipShape(shape)
+            .glassEffect(shellGlass, in: shape)
+            .overlay {
+                shape.strokeBorder(
+                    usesGlass
+                        ? AnyShapeStyle(
+                            IslandTheme.specularRimGradient(
+                                accent: isGlassActive ? customAccent : nil,
+                                topOpacity: isGlassActive ? 0.30 : 0.22,
+                                bottomOpacity: isGlassActive ? 0.09 : 0.06
+                            )
+                        )
+                        : AnyShapeStyle(matteRimColor),
+                    lineWidth: isGlassActive ? 0.8 : 0.7
+                )
+                .opacity(hideVisualIdlePill ? 0.0 : 1.0)
+            }
+            .shadow(
+                color: hideVisualIdlePill
+                    ? .clear
+                    : Color.black.opacity(presentation == .expanded ? 0.45 : (isGlassActive ? 0.28 : 0.25)),
+                radius: presentation == .expanded ? (isGlassActive ? 20 : 18) : (isGlassActive ? 8 : 6),
+                x: 0,
+                y: presentation == .expanded ? (isGlassActive ? 9 : 8) : (isGlassActive ? 3 : 2)
+            )
         }
     }
 
@@ -279,16 +255,6 @@ struct IslandRootView: View {
     }
 
     private func transitionAnimation(for presentation: IslandPresentationState) -> Animation {
-        if model.reduceMotion {
-            return .easeOut(duration: 0.14)
-        }
-        switch presentation {
-        case .expanded:
-            return .spring(response: 0.34, dampingFraction: 0.82, blendDuration: 0.08)
-        case .peek:
-            return .spring(response: 0.30, dampingFraction: 0.84, blendDuration: 0.06)
-        case .compact, .hidden:
-            return .spring(response: 0.28, dampingFraction: 0.88, blendDuration: 0.06)
-        }
+        IslandMotion.transitionAnimation(for: presentation, reduceMotion: model.reduceMotion)
     }
 }
