@@ -130,7 +130,7 @@ struct IslandRootView: View {
 
         if layout.hasNotch {
             let flare: CGFloat = presentation == .expanded ? 14 : (presentation == .peek ? 10 : ScreenGeometryCalculator.notchTopFlareCompact)
-            let radius: CGFloat = presentation == .expanded ? 24 : (presentation == .peek ? 15 : 10)
+            let radius: CGFloat = presentation == .expanded ? 24 : (presentation == .peek ? 11 : 10)
             let shape = NotchMergedShape(topFlare: flare, bottomRadius: radius)
             let showBorderAndShadow = presentation != .compact || hasActiveEvent
             let isGlassActive = usesGlass && presentation != .compact
@@ -150,8 +150,8 @@ struct IslandRootView: View {
                 LinearGradient(
                     stops: [
                         .init(color: Color.black, location: 0.0),
-                        .init(color: Color.black.opacity(0.96), location: presentation == .expanded ? 0.26 : 0.42),
-                        .init(color: Color.black.opacity(0.55), location: presentation == .expanded ? 0.54 : 0.74),
+                        .init(color: Color.black.opacity(presentation == .expanded ? 0.96 : 0.84), location: presentation == .expanded ? 0.26 : 0.28),
+                        .init(color: Color.black.opacity(presentation == .expanded ? 0.55 : 0.45), location: presentation == .expanded ? 0.54 : 0.65),
                         .init(color: Color.black.opacity(0.16), location: 1.0),
                     ],
                     startPoint: .top,
@@ -189,7 +189,7 @@ struct IslandRootView: View {
                         startPoint: .top,
                         endPoint: .bottom
                     )
-                    .frame(height: 18)
+                    .frame(height: presentation == .expanded ? 18 : 6)
                     Spacer(minLength: 0)
                 }
                 .clipShape(shape)

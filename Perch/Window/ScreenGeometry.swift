@@ -223,10 +223,10 @@ enum ScreenGeometryCalculator {
             compactSize = CGSize(width: compactWidth, height: notchHeight)
             compactTopInset = 0
 
-            // Expand horizontally on both sides of the physical notch so track title & artist
-            // read cleanly without increasing height noticeably beyond the menu bar.
+            // Expand strictly horizontally on both sides of the physical notch, keeping the exact
+            // hardware notch height so track-change and volume peeks never drop below the menu bar.
             let peekWidth = min(maxAvailableWidth, max(compactWidth + 320, 520))
-            peekSize = CGSize(width: peekWidth, height: max(notchHeight + 4, 38))
+            peekSize = CGSize(width: peekWidth, height: notchHeight)
             peekTopInset = 0
 
             let expandedWidth = min(maxAvailableWidth, 404)

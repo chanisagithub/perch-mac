@@ -30,19 +30,19 @@ struct PeekContentView: View {
                     if isNowPlayingPeek, let media = nowPlaying {
                         CompactArtworkThumbnail(
                             artwork: media.artwork,
-                            size: 20,
-                            cornerRadius: 5,
+                            size: 18,
+                            cornerRadius: 4.5,
                             placeholderAccent: appPalette.accent,
                             usesLiquidGlass: usesLiquidGlass
                         )
                     } else {
                         Image(systemName: event?.kind.symbolName ?? "bird")
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(accent)
                     }
 
                     Text(event?.kind.primaryLabel ?? "")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(IslandTheme.primaryText)
                         .lineLimit(1)
                         .truncationMode(.tail)
