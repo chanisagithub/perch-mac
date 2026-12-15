@@ -447,7 +447,7 @@ struct ExpandedContentView: View {
             Image(systemName: systemName)
                 .font(.system(size: size, weight: .semibold))
                 .foregroundStyle(IslandTheme.primaryText)
-                .frame(width: 26, height: 26)
+                .frame(width: 28, height: 28)
                 .perchGlassCircleButton(usesLiquidGlass: usesLiquidGlass)
         }
         .buttonStyle(PerchInteractiveButtonStyle(reduceMotion: reduceMotion))
@@ -688,7 +688,7 @@ struct ExpandedContentView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(tint)
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 24, height: 24)
+                .frame(width: 26, height: 26)
                 .perchGlassCircleButton(usesLiquidGlass: usesLiquidGlass, tint: glassTint)
         }
         .buttonStyle(PerchInteractiveButtonStyle(reduceMotion: reduceMotion))

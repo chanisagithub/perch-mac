@@ -285,10 +285,13 @@ extension View {
                             ),
                             lineWidth: 0.5
                         )
+                        .allowsHitTesting(false)
                 }
+                .contentShape(Capsule())
         } else {
             self
                 .background(fallbackFill, in: Capsule())
+                .contentShape(Capsule())
         }
     }
 
@@ -317,10 +320,13 @@ extension View {
                             ),
                             lineWidth: 0.55
                         )
+                        .allowsHitTesting(false)
                 }
+                .contentShape(Circle())
         } else {
             self
                 .background(fallbackFill, in: Circle())
+                .contentShape(Circle())
         }
     }
 }
@@ -378,6 +384,7 @@ struct PerchInteractiveButtonStyle: ButtonStyle {
             }()
 
             configuration.label
+                .contentShape(Circle())
                 .scaleEffect(scale)
                 .brightness(configuration.isPressed ? -0.04 : (isHovering ? 0.05 : 0.0))
                 .animation(
