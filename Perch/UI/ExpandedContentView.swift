@@ -13,6 +13,7 @@ struct ExpandedContentView: View {
     let temperatureUnit: TemperatureUnit
     let appPalette: AppColorPalette
     let matchActiveAppAppearance: Bool
+    let usesLiquidGlass: Bool
     let activeAgentAppIcon: NSImage?
     let onTogglePin: () -> Void
     let onOpenSettings: () -> Void
@@ -54,46 +55,51 @@ struct ExpandedContentView: View {
     private var headerRow: some View {
         let usesCustomAppAccent = matchActiveAppAppearance && appPalette != .perchDefault
 
-        return HStack(spacing: 8) {
-            headerLeadingIcon
+        return GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                headerLeadingIcon
 
-            if let badge = headerBadgeText {
-                Text(badge)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(usesCustomAppAccent ? appPalette.accent : IslandTheme.secondaryText)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(
-                        usesCustomAppAccent ? appPalette.accent.opacity(0.16) : IslandTheme.surfaceCard,
-                        in: Capsule()
-                    )
+                if let badge = headerBadgeText {
+                    Text(badge)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(usesCustomAppAccent ? appPalette.accent : IslandTheme.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .perchGlassPill(
+                            usesLiquidGlass: usesLiquidGlass,
+                            tint: usesCustomAppAccent ? appPalette.accent.opacity(0.24) : nil,
+                            fallbackFill: usesCustomAppAccent ? appPalette.accent.opacity(0.16) : IslandTheme.surfaceCard
+                        )
+                }
+
+                Spacer(minLength: 6)
+
+                if case let .ready(weather) = weatherStatus {
+                    weatherHeaderBadge(weather)
+                }
+
+                if let battery {
+                    batteryHeaderBadge(battery)
+                }
+
+                headerIconButton(
+                    systemName: snapshot.isPinnedExpanded ? "pin.fill" : "pin",
+                    tint: snapshot.isPinnedExpanded ? appPalette.accent : IslandTheme.secondaryText,
+                    glassTint: snapshot.isPinnedExpanded ? appPalette.accent.opacity(0.26) : nil,
+                    helpText: snapshot.isPinnedExpanded ? "Unpin island" : "Keep island expanded",
+                    action: onTogglePin
+                )
+
+                headerIconButton(
+                    systemName: "gearshape",
+                    tint: IslandTheme.secondaryText,
+                    glassTint: nil,
+                    helpText: "Open Perch Settings",
+                    action: onOpenSettings
+                )
             }
-
-            Spacer(minLength: 6)
-
-            if case let .ready(weather) = weatherStatus {
-                weatherHeaderBadge(weather)
-            }
-
-            if let battery {
-                batteryHeaderBadge(battery)
-            }
-
-            headerIconButton(
-                systemName: snapshot.isPinnedExpanded ? "pin.fill" : "pin",
-                tint: snapshot.isPinnedExpanded ? appPalette.accent : IslandTheme.secondaryText,
-                helpText: snapshot.isPinnedExpanded ? "Unpin island" : "Keep island expanded",
-                action: onTogglePin
-            )
-
-            headerIconButton(
-                systemName: "gearshape",
-                tint: IslandTheme.secondaryText,
-                helpText: "Open Perch Settings",
-                action: onOpenSettings
-            )
         }
     }
 
@@ -106,6 +112,12 @@ struct ExpandedContentView: View {
                 .aspectRatio(contentMode: .fit)
                 .frame(width: 18, height: 18)
                 .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                .overlay {
+                    if usesLiquidGlass {
+                        RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                            .strokeBorder(IslandTheme.specularRimGradient(topOpacity: 0.28, bottomOpacity: 0.06), lineWidth: 0.5)
+                    }
+                }
         } else {
             PerchLogoBadge(size: 16)
         }
@@ -131,9 +143,9 @@ struct ExpandedContentView: View {
                 .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                 .foregroundStyle(IslandTheme.secondaryText)
         }
-        .padding(.horizontal, 7)
+        .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(IslandTheme.surfaceCard, in: Capsule())
+        .perchGlassPill(usesLiquidGlass: usesLiquidGlass)
     }
 
     private func batteryHeaderBadge(_ battery: BatterySnapshot) -> some View {
@@ -149,9 +161,12 @@ struct ExpandedContentView: View {
                 .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                 .foregroundStyle(IslandTheme.secondaryText)
         }
-        .padding(.horizontal, 7)
+        .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(IslandTheme.surfaceCard, in: Capsule())
+        .perchGlassPill(
+            usesLiquidGlass: usesLiquidGlass,
+            tint: battery.isCharging ? IslandTheme.accentMint.opacity(0.18) : nil
+        )
     }
 
     @ViewBuilder
@@ -192,7 +207,9 @@ struct ExpandedContentView: View {
     // MARK: - Coding Agents Multi-Session Card
 
     private func agentsCard(_ sessions: [AgentSession]) -> some View {
-        ScrollView(.vertical, showsIndicators: false) {
+        let cardAccent: Color? = (matchActiveAppAppearance && appPalette != .perchDefault) ? appPalette.accent : nil
+
+        return ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 6) {
                 ForEach(sessions) { session in
                     agentSessionRow(session)
@@ -202,11 +219,7 @@ struct ExpandedContentView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(IslandTheme.surfaceCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(IslandTheme.surfaceCardStroke, lineWidth: 0.5)
-        )
+        .perchGlassCard(usesLiquidGlass: usesLiquidGlass, accent: cardAccent, cornerRadius: 14)
     }
 
     private func agentSessionRow(_ session: AgentSession) -> some View {
@@ -237,7 +250,11 @@ struct ExpandedContentView: View {
                 .foregroundStyle(color)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2.5)
-                .background(color.opacity(0.16), in: Capsule())
+                .perchGlassPill(
+                    usesLiquidGlass: usesLiquidGlass,
+                    tint: color.opacity(0.22),
+                    fallbackFill: color.opacity(0.16)
+                )
 
             Button {
                 onDismissAgentSession(session.id)
@@ -246,14 +263,23 @@ struct ExpandedContentView: View {
                     .font(.system(size: 8.5, weight: .bold))
                     .foregroundStyle(IslandTheme.tertiaryText)
                     .frame(width: 18, height: 18)
-                    .background(Color.white.opacity(0.06), in: Circle())
+                    .perchGlassCircleButton(usesLiquidGlass: usesLiquidGlass, fallbackFill: Color.white.opacity(0.06))
             }
             .buttonStyle(.plain)
             .help("Dismiss session")
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
-        .background(Color.white.opacity(session.status == .needsInput ? 0.06 : 0.02), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(
+            Color.white.opacity(session.status == .needsInput ? (usesLiquidGlass ? 0.09 : 0.06) : (usesLiquidGlass ? 0.04 : 0.02)),
+            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .overlay {
+            if usesLiquidGlass {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.white.opacity(session.status == .needsInput ? 0.14 : 0.06), lineWidth: 0.5)
+            }
+        }
     }
 
     private func compactAgentsFooter(_ sessions: [AgentSession]) -> some View {
@@ -280,11 +306,7 @@ struct ExpandedContentView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(IslandTheme.surfaceCard, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(IslandTheme.surfaceCardStroke, lineWidth: 0.5)
-        )
+        .perchGlassCard(usesLiquidGlass: usesLiquidGlass, accent: color, cornerRadius: 10)
     }
 
     // MARK: - Now Playing Card
@@ -294,6 +316,7 @@ struct ExpandedContentView: View {
         let palette = matchActiveAppAppearance
             ? AppAppearanceResolver.palette(forBundleIdentifier: track.bundleIdentifier)
             : .perchDefault
+        let cardAccent: Color? = (matchActiveAppAppearance && palette != .perchDefault) ? palette.accent : nil
 
         return VStack(spacing: 8) {
             HStack(spacing: 12) {
@@ -301,7 +324,8 @@ struct ExpandedContentView: View {
                     artwork: media.artwork,
                     size: 50,
                     cornerRadius: 10,
-                    placeholderAccent: palette.accent
+                    placeholderAccent: palette.accent,
+                    usesLiquidGlass: usesLiquidGlass
                 )
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -321,37 +345,44 @@ struct ExpandedContentView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                HStack(spacing: 4) {
-                    mediaTransportButton(
-                        systemName: "backward.fill",
-                        size: 12,
-                        enabled: track.canPrevious,
-                        helpText: "Previous Track"
-                    ) {
-                        onMediaCommand(.previousTrack)
-                    }
+                GlassEffectContainer(spacing: 6) {
+                    HStack(spacing: 5) {
+                        mediaTransportButton(
+                            systemName: "backward.fill",
+                            size: 12,
+                            enabled: track.canPrevious,
+                            helpText: "Previous Track"
+                        ) {
+                            onMediaCommand(.previousTrack)
+                        }
 
-                    Button {
-                        onMediaCommand(.togglePlayPause)
-                    } label: {
-                        Image(systemName: track.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(palette.buttonForeground)
-                            .frame(width: 30, height: 30)
-                            .background(palette.accent, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!track.canPlayPause)
-                    .opacity(track.canPlayPause ? 1.0 : 0.4)
-                    .help(track.isPlaying ? "Pause" : "Play")
+                        Button {
+                            onMediaCommand(.togglePlayPause)
+                        } label: {
+                            Image(systemName: track.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(palette.buttonForeground)
+                                .frame(width: 32, height: 32)
+                                .perchGlassCircleButton(
+                                    usesLiquidGlass: usesLiquidGlass,
+                                    tint: palette.accent,
+                                    prominent: true,
+                                    fallbackFill: palette.accent
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!track.canPlayPause)
+                        .opacity(track.canPlayPause ? 1.0 : 0.4)
+                        .help(track.isPlaying ? "Pause" : "Play")
 
-                    mediaTransportButton(
-                        systemName: "forward.fill",
-                        size: 12,
-                        enabled: track.canNext,
-                        helpText: "Next Track"
-                    ) {
-                        onMediaCommand(.nextTrack)
+                        mediaTransportButton(
+                            systemName: "forward.fill",
+                            size: 12,
+                            enabled: track.canNext,
+                            helpText: "Next Track"
+                        ) {
+                            onMediaCommand(.nextTrack)
+                        }
                     }
                 }
             }
@@ -361,6 +392,7 @@ struct ExpandedContentView: View {
                 duration: track.duration,
                 canSeek: track.canSeek,
                 accentColor: palette.accent,
+                usesLiquidGlass: usesLiquidGlass,
                 onSeek: { seconds in
                     onMediaCommand(.seek(seconds))
                 }
@@ -369,7 +401,7 @@ struct ExpandedContentView: View {
             if let activeLyric {
                 Text(activeLyric.current.text)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(IslandTheme.primaryText.opacity(0.88))
+                    .foregroundStyle(IslandTheme.primaryText.opacity(0.90))
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -379,26 +411,7 @@ struct ExpandedContentView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        .background {
-            ZStack {
-                IslandTheme.surfaceCard
-                if matchActiveAppAppearance && palette != .perchDefault {
-                    LinearGradient(
-                        colors: [palette.subtleCardTint, Color.clear],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(
-                    (matchActiveAppAppearance && palette != .perchDefault) ? palette.subtleCardStroke : IslandTheme.surfaceCardStroke,
-                    lineWidth: 0.6
-                )
-        )
+        .perchGlassCard(usesLiquidGlass: usesLiquidGlass, accent: cardAccent, cornerRadius: 14)
     }
 
     private func mediaTransportButton(
@@ -413,7 +426,7 @@ struct ExpandedContentView: View {
                 .font(.system(size: size, weight: .semibold))
                 .foregroundStyle(IslandTheme.primaryText)
                 .frame(width: 26, height: 26)
-                .background(Color.white.opacity(0.08), in: Circle())
+                .perchGlassCircleButton(usesLiquidGlass: usesLiquidGlass)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -439,7 +452,13 @@ struct ExpandedContentView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(accent)
                     .frame(width: 36, height: 36)
-                    .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(accent.opacity(usesLiquidGlass ? 0.22 : 0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay {
+                        if usesLiquidGlass {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(IslandTheme.specularRimGradient(accent: accent, topOpacity: 0.28, bottomOpacity: 0.06), lineWidth: 0.6)
+                        }
+                    }
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
@@ -462,23 +481,19 @@ struct ExpandedContentView: View {
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(IslandTheme.secondaryText)
                         .frame(width: 22, height: 22)
-                        .background(Color.white.opacity(0.08), in: Circle())
+                        .perchGlassCircleButton(usesLiquidGlass: usesLiquidGlass)
                 }
                 .buttonStyle(.plain)
             }
 
             if let level {
-                MiniLevelBar(value: level, fill: accent)
+                MiniLevelBar(value: level, fill: accent, usesLiquidGlass: usesLiquidGlass)
                     .frame(height: 5)
             }
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        .background(IslandTheme.surfaceCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(IslandTheme.surfaceCardStroke, lineWidth: 0.5)
-        )
+        .perchGlassCard(usesLiquidGlass: usesLiquidGlass, accent: accent, cornerRadius: 14)
     }
 
     private func volumeNoticeCard(_ vol: VolumeSnapshot, eventID: String) -> some View {
@@ -490,7 +505,13 @@ struct ExpandedContentView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(fill)
                     .frame(width: 36, height: 36)
-                    .background(fill.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(fill.opacity(usesLiquidGlass ? 0.22 : 0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay {
+                        if usesLiquidGlass {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(IslandTheme.specularRimGradient(accent: fill, topOpacity: 0.28, bottomOpacity: 0.06), lineWidth: 0.6)
+                        }
+                    }
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(vol.deviceName)
@@ -513,21 +534,17 @@ struct ExpandedContentView: View {
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(IslandTheme.secondaryText)
                         .frame(width: 22, height: 22)
-                        .background(Color.white.opacity(0.08), in: Circle())
+                        .perchGlassCircleButton(usesLiquidGlass: usesLiquidGlass)
                 }
                 .buttonStyle(.plain)
             }
 
-            MiniLevelBar(value: vol.isMuted ? 0 : vol.volume, fill: fill)
+            MiniLevelBar(value: vol.isMuted ? 0 : vol.volume, fill: fill, usesLiquidGlass: usesLiquidGlass)
                 .frame(height: 5)
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        .background(IslandTheme.surfaceCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(IslandTheme.surfaceCardStroke, lineWidth: 0.5)
-        )
+        .perchGlassCard(usesLiquidGlass: usesLiquidGlass, accent: vol.isMuted ? nil : fill, cornerRadius: 14)
     }
 
     // MARK: - Generic Notice & Idle Cards
@@ -540,7 +557,13 @@ struct ExpandedContentView: View {
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(accent)
                 .frame(width: 38, height: 38)
-                .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .background(accent.opacity(usesLiquidGlass ? 0.22 : 0.16), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .overlay {
+                    if usesLiquidGlass {
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .strokeBorder(IslandTheme.specularRimGradient(accent: accent, topOpacity: 0.28, bottomOpacity: 0.06), lineWidth: 0.6)
+                    }
+                }
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(event.kind.primaryLabel)
@@ -574,25 +597,27 @@ struct ExpandedContentView: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(IslandTheme.secondaryText)
                     .frame(width: 22, height: 22)
-                    .background(Color.white.opacity(0.08), in: Circle())
+                    .perchGlassCircleButton(usesLiquidGlass: usesLiquidGlass)
             }
             .buttonStyle(.plain)
             .help("Dismiss")
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(IslandTheme.surfaceCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(IslandTheme.surfaceCardStroke, lineWidth: 0.5)
-        )
+        .perchGlassCard(usesLiquidGlass: usesLiquidGlass, accent: accent, cornerRadius: 14)
     }
 
     private var idleStatusCard: some View {
         HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(IslandTheme.accentCoral.opacity(0.14))
+                    .fill(IslandTheme.accentCoral.opacity(usesLiquidGlass ? 0.20 : 0.14))
+                    .overlay {
+                        if usesLiquidGlass {
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .strokeBorder(IslandTheme.specularRimGradient(accent: IslandTheme.accentCoral, topOpacity: 0.28, bottomOpacity: 0.06), lineWidth: 0.6)
+                        }
+                    }
                 PerchLogoBadge(size: 19)
             }
             .frame(width: 40, height: 40)
@@ -626,16 +651,13 @@ struct ExpandedContentView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(IslandTheme.surfaceCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(IslandTheme.surfaceCardStroke, lineWidth: 0.5)
-        )
+        .perchGlassCard(usesLiquidGlass: usesLiquidGlass, cornerRadius: 14)
     }
 
     private func headerIconButton(
         systemName: String,
         tint: Color,
+        glassTint: Color?,
         helpText: String,
         action: @escaping () -> Void
     ) -> some View {
@@ -644,7 +666,7 @@ struct ExpandedContentView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(tint)
                 .frame(width: 24, height: 24)
-                .background(Color.white.opacity(0.08), in: Circle())
+                .perchGlassCircleButton(usesLiquidGlass: usesLiquidGlass, tint: glassTint)
         }
         .buttonStyle(.plain)
         .help(helpText)
@@ -657,6 +679,7 @@ private struct MediaProgressBar: View {
     let duration: TimeInterval
     let canSeek: Bool
     let accentColor: Color
+    let usesLiquidGlass: Bool
     let onSeek: (TimeInterval) -> Void
 
     @State private var dragProgress: Double?
@@ -687,12 +710,31 @@ private struct MediaProgressBar: View {
 
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(Color.white.opacity(0.14))
-                        .frame(height: 4)
+                        .fill(Color.white.opacity(usesLiquidGlass ? 0.13 : 0.14))
+                        .frame(height: 4.5)
+                        .overlay {
+                            if usesLiquidGlass {
+                                Capsule()
+                                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.45)
+                            }
+                        }
 
                     Capsule()
                         .fill(accentColor)
-                        .frame(width: fillWidth, height: 4)
+                        .frame(width: fillWidth, height: 4.5)
+                        .overlay {
+                            if usesLiquidGlass && fillWidth > 2 {
+                                Capsule()
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [Color.white.opacity(0.35), Color.clear],
+                                            startPoint: .top,
+                                            endPoint: .bottom
+                                        )
+                                    )
+                                    .frame(width: fillWidth, height: 4.5)
+                            }
+                        }
                 }
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())

@@ -284,6 +284,7 @@ final class ScreenGeometryMonitor {
         var onScreenLockChanged: @MainActor (Bool) -> Void
         var onFullScreenNotchlessChanged: @MainActor (Bool) -> Void
         var onReduceMotionChanged: @MainActor (Bool) -> Void
+        var onReduceTransparencyChanged: @MainActor (Bool) -> Void
     }
 
     private let settings: SettingsStore
@@ -295,6 +296,7 @@ final class ScreenGeometryMonitor {
     private var lastLayout: IslandScreenLayout?
     private var lastFullScreenNotchless: Bool = false
     private var lastReduceMotion: Bool = false
+    private var lastReduceTransparency: Bool = false
     private var isStarted: Bool = false
 
     init(settings: SettingsStore, callbacks: Callbacks) {
@@ -375,7 +377,7 @@ final class ScreenGeometryMonitor {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
-                Task { @MainActor in self?.refreshReduceMotion() }
+                Task { @MainActor in self?.refreshAccessibilityDisplayOptions() }
             }
         )
 
@@ -405,7 +407,9 @@ final class ScreenGeometryMonitor {
         )
 
         lastReduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        lastReduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
         callbacks.onReduceMotionChanged(lastReduceMotion)
+        callbacks.onReduceTransparencyChanged(lastReduceTransparency)
         refreshDisplayState(reason: "startup")
     }
 
@@ -466,11 +470,18 @@ final class ScreenGeometryMonitor {
         refreshDisplayState(reason: "appActivated")
     }
 
-    private func refreshReduceMotion() {
-        let current = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        guard current != lastReduceMotion else { return }
-        lastReduceMotion = current
-        callbacks.onReduceMotionChanged(current)
+    private func refreshAccessibilityDisplayOptions() {
+        let currentMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if currentMotion != lastReduceMotion {
+            lastReduceMotion = currentMotion
+            callbacks.onReduceMotionChanged(currentMotion)
+        }
+
+        let currentTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        if currentTransparency != lastReduceTransparency {
+            lastReduceTransparency = currentTransparency
+            callbacks.onReduceTransparencyChanged(currentTransparency)
+        }
     }
 
     private func updateFullScreenNotchless(_ suppressed: Bool) {

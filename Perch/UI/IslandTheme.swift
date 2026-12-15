@@ -12,9 +12,43 @@ enum IslandTheme {
     static let surfaceCardStroke = Color.white.opacity(0.09)
     static let rimStroke = Color.white.opacity(0.12)
 
+    /// Smoked obsidian tint applied to native macOS Liquid Glass shells so white text stays crisp
+    /// on both Light and Dark desktop wallpapers while still refracting color from behind.
+    static let glassShellTint = Color(red: 0.04, green: 0.045, blue: 0.065).opacity(0.62)
+    static let glassPillNeutralTint = Color.white.opacity(0.06)
+    static let glassButtonNeutralTint = Color.white.opacity(0.08)
+
     static let primaryText = Color.white
-    static let secondaryText = Color.white.opacity(0.62)
-    static let tertiaryText = Color.white.opacity(0.40)
+    static let secondaryText = Color.white.opacity(0.68)
+    static let tertiaryText = Color.white.opacity(0.46)
+
+    /// Directional specular border simulating light refracting across a Liquid Glass bevel.
+    static func specularRimGradient(
+        accent: Color? = nil,
+        topOpacity: Double = 0.30,
+        bottomOpacity: Double = 0.07
+    ) -> LinearGradient {
+        if let accent {
+            return LinearGradient(
+                colors: [
+                    Color.white.opacity(topOpacity),
+                    accent.opacity(min(0.45, topOpacity + 0.08)),
+                    Color.white.opacity(bottomOpacity),
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+        return LinearGradient(
+            colors: [
+                Color.white.opacity(topOpacity),
+                Color.white.opacity((topOpacity + bottomOpacity) * 0.45),
+                Color.white.opacity(bottomOpacity),
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
 
     static func accentColor(for priority: EventPriority) -> Color {
         switch priority {
@@ -111,5 +145,152 @@ struct PerchLogoBadge: View {
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Liquid Glass & Glassmorphism Surface Modifiers
+
+extension View {
+    /// Luminous glassmorphism inner card designed to sit cleanly inside a Liquid Glass shell
+    /// without double-sampling backdrop blur. Falls back to matte dark card when Reduce Transparency
+    /// or user preference disables Liquid Glass.
+    @ViewBuilder
+    func perchGlassCard(
+        usesLiquidGlass: Bool,
+        accent: Color? = nil,
+        cornerRadius: CGFloat = 14
+    ) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+
+        if usesLiquidGlass {
+            self
+                .background {
+                    ZStack {
+                        // Soft translucent glass lift inside the smoked Liquid Glass shell.
+                        Color.white.opacity(0.055)
+
+                        // Subtle specular sheen catching light across the top-leading bevel.
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(0.11),
+                                Color.white.opacity(0.02),
+                                Color.clear,
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+
+                        // Optional active-app color wash (e.g. Spotify green, Apple Music red).
+                        if let accent {
+                            LinearGradient(
+                                colors: [
+                                    accent.opacity(0.16),
+                                    accent.opacity(0.05),
+                                    Color.clear,
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        }
+                    }
+                    .clipShape(shape)
+                }
+                .overlay {
+                    shape.strokeBorder(
+                        IslandTheme.specularRimGradient(
+                            accent: accent,
+                            topOpacity: 0.24,
+                            bottomOpacity: 0.06
+                        ),
+                        lineWidth: 0.75
+                    )
+                }
+        } else {
+            self
+                .background {
+                    ZStack {
+                        IslandTheme.surfaceCard
+                        if let accent {
+                            LinearGradient(
+                                colors: [accent.opacity(0.09), Color.clear],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        }
+                    }
+                    .clipShape(shape)
+                }
+                .overlay {
+                    shape.strokeBorder(
+                        accent.map { $0.opacity(0.24) } ?? IslandTheme.surfaceCardStroke,
+                        lineWidth: 0.6
+                    )
+                }
+        }
+    }
+
+    /// Native macOS Liquid Glass capsule badge (header app pill, weather, battery, status tags).
+    @ViewBuilder
+    func perchGlassPill(
+        usesLiquidGlass: Bool,
+        tint: Color? = nil,
+        fallbackFill: Color = IslandTheme.surfaceCard,
+        interactive: Bool = false
+    ) -> some View {
+        if usesLiquidGlass {
+            let baseGlass: Glass = {
+                let g = Glass.clear.tint(tint ?? IslandTheme.glassPillNeutralTint)
+                return interactive ? g.interactive() : g
+            }()
+
+            self
+                .glassEffect(baseGlass, in: Capsule())
+                .overlay {
+                    Capsule()
+                        .strokeBorder(
+                            IslandTheme.specularRimGradient(
+                                accent: tint,
+                                topOpacity: 0.22,
+                                bottomOpacity: 0.05
+                            ),
+                            lineWidth: 0.5
+                        )
+                }
+        } else {
+            self
+                .background(fallbackFill, in: Capsule())
+        }
+    }
+
+    /// Native macOS interactive Liquid Glass circular button (Pin, Settings, Transport, Dismiss).
+    @ViewBuilder
+    func perchGlassCircleButton(
+        usesLiquidGlass: Bool,
+        tint: Color? = nil,
+        prominent: Bool = false,
+        fallbackFill: Color = Color.white.opacity(0.08)
+    ) -> some View {
+        if usesLiquidGlass {
+            let glass: Glass = prominent
+                ? Glass.regular.tint(tint).interactive()
+                : Glass.clear.tint(tint ?? IslandTheme.glassButtonNeutralTint).interactive()
+
+            self
+                .glassEffect(glass, in: Circle())
+                .overlay {
+                    Circle()
+                        .strokeBorder(
+                            IslandTheme.specularRimGradient(
+                                accent: prominent ? nil : tint,
+                                topOpacity: prominent ? 0.36 : 0.22,
+                                bottomOpacity: 0.06
+                            ),
+                            lineWidth: 0.55
+                        )
+                }
+        } else {
+            self
+                .background(fallbackFill, in: Circle())
+        }
     }
 }

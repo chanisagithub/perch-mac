@@ -9,6 +9,7 @@ struct CompactContentView: View {
     let nowPlaying: NowPlayingViewState?
     let agentSessions: [AgentSession]
     let appPalette: AppColorPalette
+    let usesLiquidGlass: Bool
     let showIdlePillOnNotchless: Bool
 
     var body: some View {
@@ -49,7 +50,8 @@ struct CompactContentView: View {
                 artwork: nowPlaying?.artwork,
                 size: 17,
                 cornerRadius: 4,
-                placeholderAccent: appPalette.accent
+                placeholderAccent: appPalette.accent,
+                usesLiquidGlass: usesLiquidGlass
             )
         case .agent:
             let color = primaryAgentAccentColor(fallback: event.priority)
@@ -107,7 +109,8 @@ struct CompactContentView: View {
                         artwork: media.artwork,
                         size: 14,
                         cornerRadius: 3,
-                        placeholderAccent: appPalette.accent
+                        placeholderAccent: appPalette.accent,
+                        usesLiquidGlass: usesLiquidGlass
                     )
                 } else {
                     Image(systemName: activeEvent.kind.symbolName)
@@ -172,8 +175,11 @@ struct CompactArtworkThumbnail: View {
     let size: CGFloat
     let cornerRadius: CGFloat
     var placeholderAccent: Color = IslandTheme.accentCoral
+    var usesLiquidGlass: Bool = false
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+
         Group {
             if let artwork {
                 Image(nsImage: artwork)
@@ -182,7 +188,14 @@ struct CompactArtworkThumbnail: View {
                     .aspectRatio(contentMode: .fill)
             } else {
                 ZStack {
-                    placeholderAccent.opacity(0.22)
+                    placeholderAccent.opacity(usesLiquidGlass ? 0.28 : 0.22)
+                    if usesLiquidGlass {
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.22), Color.clear],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    }
                     Image(systemName: "music.note")
                         .font(.system(size: max(8, size * 0.52), weight: .semibold))
                         .foregroundStyle(placeholderAccent)
@@ -190,10 +203,15 @@ struct CompactArtworkThumbnail: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .clipShape(shape)
         .overlay(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
+            shape.strokeBorder(
+                usesLiquidGlass
+                    ? AnyShapeStyle(IslandTheme.specularRimGradient(topOpacity: 0.32, bottomOpacity: 0.08))
+                    : AnyShapeStyle(Color.white.opacity(0.14)),
+                lineWidth: usesLiquidGlass ? 0.7 : 0.5
+            )
         )
+        .shadow(color: usesLiquidGlass ? Color.black.opacity(0.28) : .clear, radius: size >= 32 ? 6 : 2, x: 0, y: size >= 32 ? 3 : 1)
     }
 }

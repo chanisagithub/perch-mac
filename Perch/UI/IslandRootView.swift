@@ -18,6 +18,9 @@ struct IslandRootView: View {
             }
         }
         .background(Color.clear)
+        // Force dark color scheme so native macOS Liquid Glass renders as smoked dark glass
+        // with crisp white text legibility on both Light and Dark desktop wallpapers.
+        .environment(\.colorScheme, .dark)
     }
 
     @ViewBuilder
@@ -68,6 +71,7 @@ struct IslandRootView: View {
                     nowPlaying: model.nowPlaying,
                     agentSessions: model.agentSessions,
                     appPalette: model.activeAppPalette,
+                    usesLiquidGlass: model.usesLiquidGlass,
                     showIdlePillOnNotchless: model.showIdlePillOnNotchless
                 )
             case .peek:
@@ -76,7 +80,8 @@ struct IslandRootView: View {
                     event: model.snapshot.activeEvent,
                     nowPlaying: model.nowPlaying,
                     volume: model.volume,
-                    appPalette: model.activeAppPalette
+                    appPalette: model.activeAppPalette,
+                    usesLiquidGlass: model.usesLiquidGlass
                 )
             case .expanded:
                 ExpandedContentView(
@@ -91,6 +96,7 @@ struct IslandRootView: View {
                     temperatureUnit: model.temperatureUnit,
                     appPalette: model.activeAppPalette,
                     matchActiveAppAppearance: model.matchActiveAppAppearance,
+                    usesLiquidGlass: model.usesLiquidGlass,
                     activeAgentAppIcon: model.activeAgentAppIcon,
                     onTogglePin: { model.onTogglePin?() },
                     onOpenSettings: { model.onOpenSettings?() },
@@ -101,7 +107,11 @@ struct IslandRootView: View {
             }
         }
 
-        let rimColor: Color = (model.matchActiveAppAppearance && model.activeAppPalette != .perchDefault && presentation != .compact)
+        let usesGlass = model.usesLiquidGlass
+        let customAccent: Color? = (model.matchActiveAppAppearance && model.activeAppPalette != .perchDefault)
+            ? model.activeAppPalette.accent
+            : nil
+        let matteRimColor: Color = (customAccent != nil && presentation != .compact)
             ? model.activeAppPalette.subtleIslandRim
             : IslandTheme.rimStroke
 
@@ -111,45 +121,148 @@ struct IslandRootView: View {
             let shape = NotchMergedShape(topFlare: flare, bottomRadius: radius)
             let showBorderAndShadow = presentation != .compact || hasActiveEvent
 
-            ZStack {
-                shape
-                    .fill(IslandTheme.surfaceNotchBlack)
-                    .overlay {
-                        if showBorderAndShadow {
-                            shape.stroke(rimColor, lineWidth: 0.7)
-                        }
-                    }
-                    .shadow(
-                        color: showBorderAndShadow ? Color.black.opacity(0.45) : .clear,
-                        radius: presentation == .expanded ? 18 : 8,
-                        x: 0,
-                        y: presentation == .expanded ? 8 : 3
+            if usesGlass && presentation != .compact {
+                ZStack {
+                    // Blend the top edge seamlessly into the matte black physical hardware notch
+                    // while letting the body below refract smoothly as smoked Liquid Glass.
+                    LinearGradient(
+                        stops: [
+                            .init(color: Color.black.opacity(0.92), location: 0.0),
+                            .init(color: Color.black.opacity(0.56), location: presentation == .expanded ? 0.22 : 0.48),
+                            .init(color: Color.black.opacity(0.14), location: 1.0),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
                     )
 
-                content
-                    .clipShape(shape)
+                    if let customAccent {
+                        RadialGradient(
+                            colors: [customAccent.opacity(0.16), Color.clear],
+                            center: .topLeading,
+                            startRadius: 8,
+                            endRadius: presentation == .expanded ? 250 : 150
+                        )
+                    }
+
+                    content
+                }
+                .clipShape(shape)
+                .glassEffect(.regular.tint(IslandTheme.glassShellTint), in: shape)
+                .overlay {
+                    shape.stroke(
+                        IslandTheme.specularRimGradient(
+                            accent: customAccent,
+                            topOpacity: 0.28,
+                            bottomOpacity: 0.09
+                        ),
+                        lineWidth: 0.8
+                    )
+                }
+                .shadow(
+                    color: Color.black.opacity(presentation == .expanded ? 0.48 : 0.34),
+                    radius: presentation == .expanded ? 22 : 10,
+                    x: 0,
+                    y: presentation == .expanded ? 10 : 4
+                )
+            } else {
+                // Collapsed notched state stays pitch black to merge cleanly with the hardware bezel
+                // and avoid continuous backdrop compositing at idle.
+                ZStack {
+                    shape
+                        .fill(IslandTheme.surfaceNotchBlack)
+                        .overlay {
+                            if showBorderAndShadow {
+                                if usesGlass {
+                                    shape.stroke(
+                                        IslandTheme.specularRimGradient(
+                                            accent: customAccent,
+                                            topOpacity: 0.20,
+                                            bottomOpacity: 0.06
+                                        ),
+                                        lineWidth: 0.7
+                                    )
+                                } else {
+                                    shape.stroke(matteRimColor, lineWidth: 0.7)
+                                }
+                            }
+                        }
+                        .shadow(
+                            color: showBorderAndShadow ? Color.black.opacity(0.45) : .clear,
+                            radius: presentation == .expanded ? 18 : 8,
+                            x: 0,
+                            y: presentation == .expanded ? 8 : 3
+                        )
+
+                    content
+                        .clipShape(shape)
+                }
             }
         } else {
             let radius: CGFloat = presentation == .expanded ? 24 : (presentation == .peek ? 18 : 11)
             let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+            let useNotchlessGlass = usesGlass && !hideVisualIdlePill && (presentation != .compact || hasActiveEvent)
 
-            ZStack {
-                shape
-                    .fill(hideVisualIdlePill ? Color.black : IslandTheme.surfaceObsidian)
-                    .overlay {
-                        if !hideVisualIdlePill {
-                            shape.strokeBorder(rimColor, lineWidth: 0.7)
-                        }
+            if useNotchlessGlass {
+                let glassStyle: Glass = presentation == .compact
+                    ? .clear.tint(IslandTheme.glassShellTint)
+                    : .regular.tint(IslandTheme.glassShellTint)
+
+                ZStack {
+                    if let customAccent {
+                        RadialGradient(
+                            colors: [customAccent.opacity(presentation == .compact ? 0.14 : 0.18), Color.clear],
+                            center: .topLeading,
+                            startRadius: 4,
+                            endRadius: presentation == .expanded ? 240 : 120
+                        )
                     }
-                    .shadow(
-                        color: hideVisualIdlePill ? .clear : Color.black.opacity(presentation == .expanded ? 0.45 : 0.25),
-                        radius: presentation == .expanded ? 18 : 6,
-                        x: 0,
-                        y: presentation == .expanded ? 8 : 2
-                    )
 
-                content
-                    .clipShape(shape)
+                    content
+                }
+                .clipShape(shape)
+                .glassEffect(glassStyle, in: shape)
+                .overlay {
+                    shape.strokeBorder(
+                        IslandTheme.specularRimGradient(
+                            accent: customAccent,
+                            topOpacity: 0.30,
+                            bottomOpacity: 0.09
+                        ),
+                        lineWidth: 0.8
+                    )
+                }
+                .shadow(
+                    color: Color.black.opacity(presentation == .expanded ? 0.45 : 0.28),
+                    radius: presentation == .expanded ? 20 : 8,
+                    x: 0,
+                    y: presentation == .expanded ? 9 : 3
+                )
+            } else {
+                ZStack {
+                    shape
+                        .fill(hideVisualIdlePill ? Color.black : IslandTheme.surfaceObsidian)
+                        .overlay {
+                            if !hideVisualIdlePill {
+                                if usesGlass {
+                                    shape.strokeBorder(
+                                        IslandTheme.specularRimGradient(topOpacity: 0.22, bottomOpacity: 0.06),
+                                        lineWidth: 0.7
+                                    )
+                                } else {
+                                    shape.strokeBorder(matteRimColor, lineWidth: 0.7)
+                                }
+                            }
+                        }
+                        .shadow(
+                            color: hideVisualIdlePill ? .clear : Color.black.opacity(presentation == .expanded ? 0.45 : 0.25),
+                            radius: presentation == .expanded ? 18 : 6,
+                            x: 0,
+                            y: presentation == .expanded ? 8 : 2
+                        )
+
+                    content
+                        .clipShape(shape)
+                }
             }
         }
     }

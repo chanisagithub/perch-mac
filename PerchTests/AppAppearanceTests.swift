@@ -60,4 +60,26 @@ final class AppAppearanceTests: XCTestCase {
         let missingIcon = await resolver.icon(forBundleIdentifier: "com.perch.definitely.nonexistent.app")
         XCTAssertNil(missingIcon)
     }
+
+    @MainActor
+    func testLiquidGlassRespectsSettingAndReduceTransparency() {
+        let model = IslandViewModel(
+            snapshot: IslandStateMachine().snapshot,
+            layout: nil,
+            reduceMotion: false,
+            showIdlePillOnNotchless: true
+        )
+
+        XCTAssertTrue(model.usesLiquidGlass, "Liquid Glass should default to enabled when Reduce Transparency is off")
+
+        model.reduceTransparency = true
+        XCTAssertFalse(model.usesLiquidGlass, "System Reduce Transparency must automatically disable Liquid Glass")
+
+        model.reduceTransparency = false
+        model.enableLiquidGlass = false
+        XCTAssertFalse(model.usesLiquidGlass, "User preference off must disable Liquid Glass")
+
+        model.enableLiquidGlass = true
+        XCTAssertTrue(model.usesLiquidGlass)
+    }
 }

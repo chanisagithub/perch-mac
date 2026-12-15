@@ -39,6 +39,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
     private(set) var settingsWindow: NSWindow?
 
     private var systemReduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    private var systemReduceTransparency: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
     private var lastDisplayPreference: DisplayPreference
     private var lastHideInFullScreenOnNotchless: Bool
     private var lastWeatherUseCurrentLocation: Bool
@@ -67,6 +68,8 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         )
         self.viewModel.temperatureUnit = store.weatherTemperatureUnit
         self.viewModel.matchActiveAppAppearance = store.matchActiveAppAppearance
+        self.viewModel.enableLiquidGlass = store.enableLiquidGlass
+        self.viewModel.reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
         super.init()
 
         self.moduleHost = ModuleHost { [weak self] moduleID, action in
@@ -91,6 +94,10 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
                 onReduceMotionChanged: { [weak self] reduced in
                     self?.systemReduceMotion = reduced
                     self?.syncReduceMotion()
+                },
+                onReduceTransparencyChanged: { [weak self] reduced in
+                    self?.systemReduceTransparency = reduced
+                    self?.viewModel.reduceTransparency = reduced
                 }
             )
         )
@@ -552,6 +559,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         viewModel.showIdlePillOnNotchless = settings.showIdlePillOnNotchless
         viewModel.temperatureUnit = settings.weatherTemperatureUnit
         viewModel.matchActiveAppAppearance = settings.matchActiveAppAppearance
+        viewModel.enableLiquidGlass = settings.enableLiquidGlass
         syncReduceMotion()
 
         let displaySettingsChanged =
@@ -673,6 +681,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
             defer: false
         )
         window.title = "Perch Settings"
+        window.titlebarAppearsTransparent = true
         window.contentView = hostingView
         window.setContentSize(contentSize)
         window.contentMinSize = contentSize

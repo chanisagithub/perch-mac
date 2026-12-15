@@ -7,6 +7,7 @@ struct PeekContentView: View {
     let nowPlaying: NowPlayingViewState?
     let volume: VolumeSnapshot?
     let appPalette: AppColorPalette
+    let usesLiquidGlass: Bool
 
     private var isNowPlayingPeek: Bool {
         if case .nowPlaying = event?.kind, nowPlaying != nil { return true }
@@ -29,7 +30,8 @@ struct PeekContentView: View {
                             artwork: media.artwork,
                             size: 20,
                             cornerRadius: 5,
-                            placeholderAccent: appPalette.accent
+                            placeholderAccent: appPalette.accent,
+                            usesLiquidGlass: usesLiquidGlass
                         )
                     } else {
                         Image(systemName: event?.kind.symbolName ?? "bird")
@@ -53,7 +55,8 @@ struct PeekContentView: View {
                     if isVolumePeek, let vol = volume {
                         MiniLevelBar(
                             value: vol.isMuted ? 0 : vol.volume,
-                            fill: vol.isMuted ? IslandTheme.tertiaryText : IslandTheme.primaryText
+                            fill: vol.isMuted ? IslandTheme.tertiaryText : IslandTheme.primaryText,
+                            usesLiquidGlass: usesLiquidGlass
                         )
                         .frame(width: 42, height: 4)
 
@@ -84,20 +87,31 @@ struct PeekContentView: View {
                         artwork: media.artwork,
                         size: 26,
                         cornerRadius: 6,
-                        placeholderAccent: appPalette.accent
+                        placeholderAccent: appPalette.accent,
+                        usesLiquidGlass: usesLiquidGlass
                     )
                 } else {
+                    let badgeShape = RoundedRectangle(cornerRadius: 7, style: .continuous)
                     Image(systemName: event?.kind.symbolName ?? "bird")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(accent)
                         .frame(width: 24, height: 24)
-                        .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .background(accent.opacity(usesLiquidGlass ? 0.22 : 0.16), in: badgeShape)
+                        .overlay {
+                            if usesLiquidGlass {
+                                badgeShape.strokeBorder(
+                                    IslandTheme.specularRimGradient(accent: accent, topOpacity: 0.28, bottomOpacity: 0.06),
+                                    lineWidth: 0.55
+                                )
+                            }
+                        }
                 }
 
                 if isVolumePeek, let vol = volume {
                     MiniLevelBar(
                         value: vol.isMuted ? 0 : vol.volume,
-                        fill: vol.isMuted ? IslandTheme.tertiaryText : IslandTheme.accentCoral
+                        fill: vol.isMuted ? IslandTheme.tertiaryText : IslandTheme.accentCoral,
+                        usesLiquidGlass: usesLiquidGlass
                     )
                     .frame(maxWidth: .infinity)
                     .frame(height: 5)
@@ -150,13 +164,37 @@ struct PeekContentView: View {
 struct MiniLevelBar: View {
     let value: Double
     let fill: Color
+    var usesLiquidGlass: Bool = false
 
     var body: some View {
         GeometryReader { geo in
             let clamped = min(max(value, 0), 1)
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.16))
-                Capsule().fill(fill).frame(width: geo.size.width * clamped)
+                Capsule()
+                    .fill(Color.white.opacity(usesLiquidGlass ? 0.14 : 0.16))
+                    .overlay {
+                        if usesLiquidGlass {
+                            Capsule()
+                                .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.45)
+                        }
+                    }
+
+                Capsule()
+                    .fill(fill)
+                    .frame(width: geo.size.width * clamped)
+                    .overlay {
+                        if usesLiquidGlass && clamped > 0.02 {
+                            Capsule()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [Color.white.opacity(0.35), Color.clear],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                )
+                                .frame(width: geo.size.width * clamped)
+                        }
+                    }
             }
         }
     }

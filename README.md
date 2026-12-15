@@ -63,6 +63,7 @@ xcodebuild -project Perch.xcodeproj -scheme Perch -derivedDataPath build/Derived
   - **Rounded bottom screen corners:** Static click-through `CAShapeLayer` corner masks on connected displays; zero windows allocated when off.
   - **Focus status (omitted):** Checked on macOS 27.2.1 under local self-signed builds — `INFocusStatusCenter` requires restricted Apple capabilities/entitlements backed by an Apple Developer provisioning profile, and `~/Library/DoNotDisturb/DB/` requires Full Disk Access (`Operation not permitted`). Omitted to keep local signing clean and least-privilege.
 - **Settings** (`Perch/UI/SettingsView.swift`, `Perch/Core/SettingsStore.swift`): Lazily allocated `NSWindow` backed by `UserDefaults`, released on close.
+- **Appearance (`Perch/UI/IslandTheme.swift`, `Perch/UI/AppAppearance.swift`)**: Native macOS Liquid Glass (`.glassEffect`, `GlassEffectContainer`, `.buttonStyle(.glass)`) and frosted glassmorphism across expanded/peek shells, floating pills, interactive controls, and Settings — keeping collapsed notched idle pitch-black for seamless hardware-bezel blending and zero idle compositing cost, and automatically respecting macOS **Reduce transparency** and **Reduce motion**. Adapts accent colors and replaces the header emblem with the active app's native macOS icon (`NSWorkspace`, downscaled off-main to `36×36 px`, capped 8-entry cache, zero bundled third-party brand assets). Both can be toggled in **Settings → Appearance**.
 
 ## Coding Agent Hooks
 

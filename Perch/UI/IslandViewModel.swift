@@ -9,6 +9,8 @@ final class IslandViewModel {
     var snapshot: IslandStateSnapshot
     var layout: IslandScreenLayout?
     var reduceMotion: Bool
+    var reduceTransparency: Bool = false
+    var enableLiquidGlass: Bool = true
     var showIdlePillOnNotchless: Bool
     var matchActiveAppAppearance: Bool = true
     var nowPlaying: NowPlayingViewState?
@@ -27,6 +29,10 @@ final class IslandViewModel {
     var onDismissEvent: (@MainActor (String) -> Void)?
     var onMediaCommand: (@MainActor (MediaCommand) -> Void)?
     var onDismissAgentSession: (@MainActor (String) -> Void)?
+
+    var usesLiquidGlass: Bool {
+        enableLiquidGlass && !reduceTransparency
+    }
 
     var activeAppPalette: AppColorPalette {
         guard matchActiveAppAppearance else { return .perchDefault }

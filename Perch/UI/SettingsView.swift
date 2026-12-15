@@ -41,8 +41,31 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        Form {
-            Section("Coding Agents") {
+        let usesGlass = viewModel.usesLiquidGlass
+        let activePalette = viewModel.activeAppPalette
+
+        VStack(spacing: 0) {
+            settingsHeaderBanner(usesGlass: usesGlass, palette: activePalette)
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 6)
+
+            Form {
+                Section("Appearance") {
+                    Toggle("Liquid Glass appearance", isOn: $settings.enableLiquidGlass)
+                        .help("Applies native macOS Liquid Glass & frosted glassmorphism across the island and Settings. Automatically respects macOS Reduce transparency.")
+
+                    if settings.enableLiquidGlass && viewModel.reduceTransparency {
+                        Text("macOS Reduce transparency is currently enabled in System Settings → Accessibility.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Toggle("Match active app colors & icon", isOn: $settings.matchActiveAppAppearance)
+                        .help("Adapts island accent colors and replaces the header icon with the active app's native icon (e.g. Spotify, Music, Safari).")
+                }
+
+                Section("Coding Agents") {
                 Toggle("Enable Coding Agents listener", isOn: $settings.enableCodingAgents)
 
                 HStack {
@@ -66,10 +89,12 @@ struct SettingsView: View {
                         Button("Uninstall") {
                             uninstallHooks(for: .claudeCode)
                         }
+                        .buttonStyle(.glass)
                     } else {
                         Button("Install") {
                             installHooks(for: .claudeCode)
                         }
+                        .buttonStyle(.glass)
                     }
                 }
 
@@ -85,10 +110,12 @@ struct SettingsView: View {
                         Button("Uninstall") {
                             uninstallHooks(for: .codex)
                         }
+                        .buttonStyle(.glass)
                     } else {
                         Button("Install") {
                             installHooks(for: .codex)
                         }
+                        .buttonStyle(.glass)
                     }
                 }
 
@@ -150,6 +177,7 @@ struct SettingsView: View {
                             mediaTestStatus = ok ? "Adapter test passed (exit 0)" : "Adapter test failed"
                         }
                     }
+                    .buttonStyle(.glass)
                     .disabled(isTestingMedia)
                 }
             }
@@ -255,9 +283,6 @@ struct SettingsView: View {
 
                 Toggle("Always reduce motion", isOn: $settings.alwaysReduceMotion)
                     .help("Perch always respects macOS System Settings → Accessibility → Reduce motion automatically.")
-
-                Toggle("Match active app colors & icon", isOn: $settings.matchActiveAppAppearance)
-                    .help("Adapts island accent colors and replaces the header icon with the active app's native icon (e.g. Spotify, Music, Safari).")
             }
 
             Section("Startup") {
@@ -298,11 +323,95 @@ struct SettingsView: View {
                     Button("Preview Peek") {
                         onPreviewPeek()
                     }
+                    .buttonStyle(.glass)
                 }
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(usesGlass ? .hidden : .visible)
+        }
         .frame(width: 480, height: 560)
+        .background {
+            if usesGlass {
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial)
+                    LinearGradient(
+                        colors: [activePalette.accent.opacity(0.08), Color.clear],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                }
+                .ignoresSafeArea()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func settingsHeaderBanner(usesGlass: Bool, palette: AppColorPalette) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let displaySubtitle: String = {
+            guard let layout = viewModel.layout else { return "No active display" }
+            let mode = layout.hasNotch ? "Notch" : "Floating Pill"
+            return "\(layout.displayName) · \(mode)"
+        }()
+
+        GlassEffectContainer(spacing: 10) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(palette.accent.opacity(0.18))
+                    if settings.matchActiveAppAppearance,
+                       let activeIcon = activeBannerIcon {
+                        Image(nsImage: activeIcon)
+                            .resizable()
+                            .interpolation(.high)
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 24, height: 24)
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    } else {
+                        PerchLogoBadge(size: 20)
+                    }
+                }
+                .frame(width: 38, height: 38)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(palette.accent.opacity(0.28), lineWidth: 0.6)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Perch")
+                        .font(.system(size: 14, weight: .semibold))
+                    Text(displaySubtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+
+                Spacer(minLength: 8)
+
+                Button("Preview") {
+                    onPreviewPeek()
+                }
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .help("Preview island peek & haptic feedback")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .modifier(SettingsBannerGlassModifier(usesGlass: usesGlass, tint: palette.accent, shape: shape))
+        }
+    }
+
+    private var activeBannerIcon: NSImage? {
+        switch viewModel.snapshot.activeEvent?.kind {
+        case .nowPlaying:
+            return viewModel.nowPlaying?.appIcon
+        case .agent:
+            return viewModel.activeAgentAppIcon
+        default:
+            return nil
+        }
     }
 
     private func installHooks(for agent: CodingAgentKind) {
@@ -347,5 +456,30 @@ struct SettingsView: View {
     private func refreshHookStates() {
         claudeHooksInstalled = AgentHookConfigManager.isInstalled(at: AgentHookConfigManager.defaultClaudeSettingsURL)
         codexHooksInstalled = AgentHookConfigManager.isInstalled(at: AgentHookConfigManager.defaultCodexHooksURL)
+    }
+}
+
+private struct SettingsBannerGlassModifier: ViewModifier {
+    let usesGlass: Bool
+    let tint: Color
+    let shape: RoundedRectangle
+
+    func body(content: Content) -> some View {
+        if usesGlass {
+            content
+                .glassEffect(.regular.tint(tint.opacity(0.14)), in: shape)
+                .overlay {
+                    shape.strokeBorder(
+                        IslandTheme.specularRimGradient(accent: tint, topOpacity: 0.28, bottomOpacity: 0.08),
+                        lineWidth: 0.7
+                    )
+                }
+        } else {
+            content
+                .background(.regularMaterial, in: shape)
+                .overlay {
+                    shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                }
+        }
     }
 }

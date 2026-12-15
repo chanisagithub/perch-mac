@@ -36,6 +36,7 @@ final class SettingsStore {
         static let showIdlePillOnNotchless = "perch.showIdlePillOnNotchless"
         static let alwaysReduceMotion = "perch.alwaysReduceMotion"
         static let matchActiveAppAppearance = "perch.appearance.matchActiveApp"
+        static let enableLiquidGlass = "perch.appearance.liquidGlass"
         static let enableNowPlaying = "perch.module.nowPlaying.enabled"
         static let peekOnTrackChange = "perch.module.nowPlaying.peekOnTrackChange"
         static let enableCodingAgents = "perch.module.agents.enabled"
@@ -114,6 +115,16 @@ final class SettingsStore {
         didSet {
             guard matchActiveAppAppearance != oldValue else { return }
             defaults.set(matchActiveAppAppearance, forKey: Key.matchActiveAppAppearance)
+            onChange?()
+        }
+    }
+
+    /// Uses macOS Liquid Glass & glassmorphism styling across island surfaces and Settings.
+    /// Automatically respects macOS Accessibility → Reduce transparency.
+    var enableLiquidGlass: Bool {
+        didSet {
+            guard enableLiquidGlass != oldValue else { return }
+            defaults.set(enableLiquidGlass, forKey: Key.enableLiquidGlass)
             onChange?()
         }
     }
@@ -269,6 +280,12 @@ final class SettingsStore {
             self.matchActiveAppAppearance = defaults.bool(forKey: Key.matchActiveAppAppearance)
         } else {
             self.matchActiveAppAppearance = true
+        }
+
+        if defaults.object(forKey: Key.enableLiquidGlass) != nil {
+            self.enableLiquidGlass = defaults.bool(forKey: Key.enableLiquidGlass)
+        } else {
+            self.enableLiquidGlass = true
         }
 
         if defaults.object(forKey: Key.enableNowPlaying) != nil {
