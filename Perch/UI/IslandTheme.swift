@@ -22,6 +22,26 @@ enum IslandTheme {
     static let secondaryText = Color.white.opacity(0.68)
     static let tertiaryText = Color.white.opacity(0.46)
 
+    /// Bottom-lit specular rim for notch-attached shells: completely invisible at the top
+    /// so the island merges seamlessly into the jet-black hardware bezel, lighting up cleanly
+    /// across the lower curves and full bottom edge.
+    static func notchBottomRimGradient(
+        accent: Color? = nil,
+        bottomOpacity: Double = 0.32
+    ) -> LinearGradient {
+        let glowColor = accent ?? Color.white
+        return LinearGradient(
+            stops: [
+                .init(color: Color.clear, location: 0.0),
+                .init(color: Color.clear, location: 0.28),
+                .init(color: glowColor.opacity(bottomOpacity * 0.35), location: 0.65),
+                .init(color: glowColor.opacity(bottomOpacity), location: 1.0),
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
     /// Directional specular border simulating light refracting across a Liquid Glass bevel.
     static func specularRimGradient(
         accent: Color? = nil,
@@ -167,29 +187,30 @@ extension View {
                 .background {
                     ZStack {
                         // Soft translucent glass lift inside the smoked Liquid Glass shell.
-                        Color.white.opacity(0.055)
+                        Color.white.opacity(0.05)
 
-                        // Subtle specular sheen catching light across the top-leading bevel.
+                        // Gentle vertical glass depth (darker top, subtle lift below).
                         LinearGradient(
                             colors: [
-                                Color.white.opacity(0.11),
+                                Color.white.opacity(0.05),
                                 Color.white.opacity(0.02),
                                 Color.clear,
                             ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
+                            startPoint: .top,
+                            endPoint: .bottom
                         )
 
-                        // Optional active-app color wash (e.g. Spotify green, Apple Music red).
+                        // Full-width bottom-only active-app color wash (e.g. Spotify green along the bottom).
                         if let accent {
                             LinearGradient(
-                                colors: [
-                                    accent.opacity(0.16),
-                                    accent.opacity(0.05),
-                                    Color.clear,
+                                stops: [
+                                    .init(color: accent.opacity(0.20), location: 0.0),
+                                    .init(color: accent.opacity(0.07), location: 0.38),
+                                    .init(color: Color.clear, location: 0.72),
+                                    .init(color: Color.clear, location: 1.0),
                                 ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
+                                startPoint: .bottom,
+                                endPoint: .top
                             )
                         }
                     }
@@ -197,11 +218,17 @@ extension View {
                 }
                 .overlay {
                     shape.strokeBorder(
-                        IslandTheme.specularRimGradient(
-                            accent: accent,
-                            topOpacity: 0.24,
-                            bottomOpacity: 0.06
-                        ),
+                        accent.map { accentColor in
+                            LinearGradient(
+                                stops: [
+                                    .init(color: accentColor.opacity(0.36), location: 0.0),
+                                    .init(color: Color.white.opacity(0.11), location: 0.45),
+                                    .init(color: Color.white.opacity(0.14), location: 1.0),
+                                ],
+                                startPoint: .bottom,
+                                endPoint: .top
+                            )
+                        } ?? IslandTheme.specularRimGradient(topOpacity: 0.18, bottomOpacity: 0.08),
                         lineWidth: 0.75
                     )
                 }
@@ -212,9 +239,12 @@ extension View {
                         IslandTheme.surfaceCard
                         if let accent {
                             LinearGradient(
-                                colors: [accent.opacity(0.09), Color.clear],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
+                                stops: [
+                                    .init(color: accent.opacity(0.12), location: 0.0),
+                                    .init(color: Color.clear, location: 0.65),
+                                ],
+                                startPoint: .bottom,
+                                endPoint: .top
                             )
                         }
                     }

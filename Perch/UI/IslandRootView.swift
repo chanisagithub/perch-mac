@@ -144,24 +144,31 @@ struct IslandRootView: View {
                 IslandTheme.surfaceNotchBlack
                     .opacity(isGlassActive ? 0.0 : 1.0)
 
-                // Top-anchored black notch blend so the physical camera bezel merges seamlessly
-                // into the smoked Liquid Glass housing below when peeking or expanded.
+                // Jet-black top bezel merge: stays near-pure black across the entire top notch bar
+                // so it never looks separated from the top screen bezel, fading smoothly into
+                // smoked Liquid Glass toward the bottom.
                 LinearGradient(
                     stops: [
-                        .init(color: Color.black.opacity(0.92), location: 0.0),
-                        .init(color: Color.black.opacity(0.56), location: presentation == .expanded ? 0.22 : 0.48),
-                        .init(color: Color.black.opacity(0.14), location: 1.0),
+                        .init(color: Color.black, location: 0.0),
+                        .init(color: Color.black.opacity(0.96), location: presentation == .expanded ? 0.26 : 0.42),
+                        .init(color: Color.black.opacity(0.55), location: presentation == .expanded ? 0.54 : 0.74),
+                        .init(color: Color.black.opacity(0.16), location: 1.0),
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
                 .opacity(isGlassActive ? 1.0 : 0.0)
 
-                RadialGradient(
-                    colors: [(customAccent ?? .clear).opacity(0.16), Color.clear],
-                    center: .topLeading,
-                    startRadius: 8,
-                    endRadius: presentation == .expanded ? 250 : 150
+                // Full-width bottom-only active-app color glow (never climbs the left side or top bar).
+                LinearGradient(
+                    stops: [
+                        .init(color: (customAccent ?? .clear).opacity(0.26), location: 0.0),
+                        .init(color: (customAccent ?? .clear).opacity(0.10), location: 0.28),
+                        .init(color: Color.clear, location: 0.56),
+                        .init(color: Color.clear, location: 1.0),
+                    ],
+                    startPoint: .bottom,
+                    endPoint: .top
                 )
                 .opacity((isGlassActive && customAccent != nil) ? 1.0 : 0.0)
 
@@ -170,17 +177,36 @@ struct IslandRootView: View {
             .clipShape(shape)
             .glassEffect(shellGlass, in: shape)
             .overlay {
+                // Masks any top-edge specular hairline drawn by .glassEffect so the top of the
+                // expanded island melts seamlessly into the jet-black display bezel.
+                VStack(spacing: 0) {
+                    LinearGradient(
+                        stops: [
+                            .init(color: Color.black, location: 0.0),
+                            .init(color: Color.black.opacity(0.88), location: 0.35),
+                            .init(color: Color.clear, location: 1.0),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 18)
+                    Spacer(minLength: 0)
+                }
+                .clipShape(shape)
+                .opacity(isGlassActive ? 1.0 : 0.0)
+                .allowsHitTesting(false)
+            }
+            .overlay {
                 shape.stroke(
                     usesGlass
                         ? AnyShapeStyle(
-                            IslandTheme.specularRimGradient(
+                            IslandTheme.notchBottomRimGradient(
                                 accent: customAccent,
-                                topOpacity: isGlassActive ? 0.28 : 0.20,
-                                bottomOpacity: isGlassActive ? 0.09 : 0.06
+                                bottomOpacity: isGlassActive ? 0.34 : 0.20
                             )
                         )
                         : AnyShapeStyle(matteRimColor),
-                    lineWidth: isGlassActive ? 0.8 : 0.7
+                    lineWidth: isGlassActive ? 0.85 : 0.7
                 )
                 .opacity(showBorderAndShadow ? 1.0 : 0.0)
             }
@@ -205,11 +231,27 @@ struct IslandRootView: View {
                 (hideVisualIdlePill ? Color.black : IslandTheme.surfaceObsidian)
                     .opacity(isGlassActive ? 0.0 : 1.0)
 
-                RadialGradient(
-                    colors: [(customAccent ?? .clear).opacity(presentation == .compact ? 0.14 : 0.18), Color.clear],
-                    center: .topLeading,
-                    startRadius: 4,
-                    endRadius: presentation == .expanded ? 240 : 120
+                // Dark top-to-smoked-glass vertical blend + full-width bottom-only app glow.
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.black.opacity(0.88), location: 0.0),
+                        .init(color: Color.black.opacity(0.42), location: 0.55),
+                        .init(color: Color.black.opacity(0.14), location: 1.0),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .opacity(isGlassActive ? 1.0 : 0.0)
+
+                LinearGradient(
+                    stops: [
+                        .init(color: (customAccent ?? .clear).opacity(presentation == .compact ? 0.20 : 0.26), location: 0.0),
+                        .init(color: (customAccent ?? .clear).opacity(0.09), location: 0.30),
+                        .init(color: Color.clear, location: 0.58),
+                        .init(color: Color.clear, location: 1.0),
+                    ],
+                    startPoint: .bottom,
+                    endPoint: .top
                 )
                 .opacity((isGlassActive && customAccent != nil) ? 1.0 : 0.0)
 
@@ -221,14 +263,13 @@ struct IslandRootView: View {
                 shape.strokeBorder(
                     usesGlass
                         ? AnyShapeStyle(
-                            IslandTheme.specularRimGradient(
+                            IslandTheme.notchBottomRimGradient(
                                 accent: isGlassActive ? customAccent : nil,
-                                topOpacity: isGlassActive ? 0.30 : 0.22,
-                                bottomOpacity: isGlassActive ? 0.09 : 0.06
+                                bottomOpacity: isGlassActive ? 0.34 : 0.20
                             )
                         )
                         : AnyShapeStyle(matteRimColor),
-                    lineWidth: isGlassActive ? 0.8 : 0.7
+                    lineWidth: isGlassActive ? 0.85 : 0.7
                 )
                 .opacity(hideVisualIdlePill ? 0.0 : 1.0)
             }
