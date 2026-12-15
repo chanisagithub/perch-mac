@@ -23,9 +23,10 @@ struct PeekContentView: View {
         let accent = resolvedAccentColor()
 
         if layout.hasNotch {
-            // Flank the physical notch cleanly so text is never obscured by the camera housing.
-            HStack(spacing: 8) {
-                HStack(spacing: 6) {
+            // Flank the physical notch cleanly with ample horizontal wings so title & artist
+            // are clearly readable without clipping behind the camera housing.
+            HStack(spacing: 6) {
+                HStack(spacing: 7) {
                     if isNowPlayingPeek, let media = nowPlaying {
                         CompactArtworkThumbnail(
                             artwork: media.artwork,
@@ -41,18 +42,18 @@ struct PeekContentView: View {
                     }
 
                     Text(event?.kind.primaryLabel ?? "")
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(IslandTheme.primaryText)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 16)
+                .padding(.leading, 18)
 
                 Color.clear
-                    .frame(width: max(0, (layout.hardwareNotchSize?.width ?? 180) - 8))
+                    .frame(width: max(0, layout.hardwareNotchSize?.width ?? 184))
 
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
                     if isVolumePeek, let vol = volume {
                         MiniLevelBar(
                             value: vol.isMuted ? 0 : vol.volume,
@@ -60,16 +61,17 @@ struct PeekContentView: View {
                             usesLiquidGlass: usesLiquidGlass,
                             reduceMotion: reduceMotion
                         )
-                        .frame(width: 42, height: 4)
+                        .frame(width: 56, height: 4)
 
                         Text(vol.isMuted ? "0%" : "\(vol.percentage)%")
                             .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                             .foregroundStyle(IslandTheme.secondaryText)
                             .contentTransition(.numericText())
                     } else {
-                        if let secondary = event?.kind.secondaryLabel {
-                            Text(secondary)
-                                .font(.system(size: 11, weight: .medium))
+                        let rightLabel = event?.kind.secondaryLabel ?? (isNowPlayingPeek ? nowPlaying?.track.shortAppName : nil)
+                        if let rightLabel, !rightLabel.isEmpty {
+                            Text(rightLabel)
+                                .font(.system(size: 11.5, weight: .medium))
                                 .foregroundStyle(IslandTheme.secondaryText)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
@@ -80,7 +82,7 @@ struct PeekContentView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.trailing, 16)
+                .padding(.trailing, 18)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {

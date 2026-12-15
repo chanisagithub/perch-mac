@@ -223,8 +223,10 @@ enum ScreenGeometryCalculator {
             compactSize = CGSize(width: compactWidth, height: notchHeight)
             compactTopInset = 0
 
-            let peekWidth = min(maxAvailableWidth, max(compactWidth + 116, 316))
-            peekSize = CGSize(width: peekWidth, height: max(notchHeight + 6, 40))
+            // Expand horizontally on both sides of the physical notch so track title & artist
+            // read cleanly without increasing height noticeably beyond the menu bar.
+            let peekWidth = min(maxAvailableWidth, max(compactWidth + 320, 520))
+            peekSize = CGSize(width: peekWidth, height: max(notchHeight + 4, 38))
             peekTopInset = 0
 
             let expandedWidth = min(maxAvailableWidth, 404)
@@ -236,7 +238,7 @@ enum ScreenGeometryCalculator {
             compactSize = fallbackCompactSize
             compactTopInset = fallbackCompactTopInset
 
-            let peekWidth = min(maxAvailableWidth, 304)
+            let peekWidth = min(maxAvailableWidth, 356)
             peekSize = CGSize(width: peekWidth, height: 42)
             peekTopInset = fallbackExpandedTopInset
 
@@ -245,7 +247,8 @@ enum ScreenGeometryCalculator {
             expandedTopInset = fallbackExpandedTopInset
         }
 
-        let windowWidth = min(screen.frame.width, expandedSize.width + (windowHorizontalPadding * 2))
+        let maxIslandWidth = max(expandedSize.width, peekSize.width)
+        let windowWidth = min(screen.frame.width, maxIslandWidth + (windowHorizontalPadding * 2))
         let windowHeight = expandedTopInset + expandedSize.height + windowBottomPadding
 
         let desiredMinX = anchorCenterX - (windowWidth / 2.0)

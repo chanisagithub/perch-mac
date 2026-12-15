@@ -194,7 +194,7 @@ final class NowPlayingModule: IslandModule {
             priority: .nowPlaying,
             kind: .nowPlaying(title: track.title, artist: track.artist, isPlaying: track.isPlaying),
             prefersPeek: shouldPeek,
-            peekDuration: 2.8,
+            peekDuration: 3.0,
             expiresAt: nil,
             timestamp: Date()
         )

@@ -53,6 +53,12 @@ final class ScreenGeometryTests: XCTestCase {
         XCTAssertEqual(layout.hoverTriggerFrame.height, 32, accuracy: 0.01)
         XCTAssertFalse(layout.hoverTriggerFrame.intersects(notchedBuiltIn.auxiliaryTopLeftArea!))
         XCTAssertFalse(layout.hoverTriggerFrame.intersects(notchedBuiltIn.auxiliaryTopRightArea!))
+
+        // Horizontal peek must leave readable wings on both sides of the physical notch and fit inside the window.
+        let wingWidthEachSide = (layout.peekSize.width - 184) / 2.0
+        XCTAssertGreaterThanOrEqual(wingWidthEachSide, 150)
+        XCTAssertLessThanOrEqual(layout.peekSize.width, layout.windowFrame.width)
+        XCTAssertLessThanOrEqual(layout.peekSize.height, 40)
     }
 
     func testNotchlessScreenProducesCenteredFallbackPill() {
