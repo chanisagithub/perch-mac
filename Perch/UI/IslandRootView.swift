@@ -26,8 +26,9 @@ struct IslandRootView: View {
     @ViewBuilder
     private func islandCanvas(layout: IslandScreenLayout) -> some View {
         let presentation = model.snapshot.presentation
-        let hasActiveEvent = model.snapshot.activeEvent != nil
-        let targetSize = resolvedSize(layout: layout, presentation: presentation, hasActiveEvent: hasActiveEvent)
+        let activeEvent = model.snapshot.activeEvent
+        let hasActiveEvent = activeEvent != nil
+        let targetSize = resolvedSize(layout: layout, presentation: presentation, activeEvent: activeEvent)
         let topInset = layout.topInset(for: presentation)
         let isHidden = presentation == .hidden
         let hideVisualIdlePill = !layout.hasNotch && presentation == .compact && !hasActiveEvent && !model.showIdlePillOnNotchless
@@ -48,6 +49,7 @@ struct IslandRootView: View {
                 .opacity(hideVisualIdlePill ? 0.01 : 1.0)
                 .animation(transitionAnimation(for: presentation), value: presentation)
                 .animation(transitionAnimation(for: presentation), value: hasActiveEvent)
+                .animation(transitionAnimation(for: presentation), value: targetSize)
                 .animation(transitionAnimation(for: presentation), value: hideVisualIdlePill)
                 .animation(
                     model.reduceMotion ? .none : .easeInOut(duration: 0.32),
@@ -287,12 +289,33 @@ struct IslandRootView: View {
     private func resolvedSize(
         layout: IslandScreenLayout,
         presentation: IslandPresentationState,
-        hasActiveEvent: Bool
+        activeEvent: IslandEvent?
     ) -> CGSize {
-        if presentation == .compact {
-            return layout.compactSize(hasActiveEvent: hasActiveEvent)
+        switch presentation {
+        case .compact:
+            return layout.compactSize(hasActiveEvent: activeEvent != nil)
+        case .peek:
+            guard let event = activeEvent else {
+                return layout.peekSize
+            }
+            let isNowPlaying: Bool
+            if case .nowPlaying = event.kind, model.nowPlaying != nil {
+                isNowPlaying = true
+            } else {
+                isNowPlaying = false
+            }
+            let isVolume = (event.id == PowerDevicesModule.volumeEventID && model.volume != nil)
+            let secondary = event.kind.secondaryLabel ?? (isNowPlaying ? model.nowPlaying?.track.shortAppName : nil)
+            return ScreenGeometryCalculator.contentAwarePeekSize(
+                for: layout,
+                primaryText: event.kind.primaryLabel,
+                secondaryText: secondary,
+                hasArtwork: isNowPlaying,
+                isVolumePeek: isVolume
+            )
+        case .expanded, .hidden:
+            return layout.size(for: presentation)
         }
-        return layout.size(for: presentation)
     }
 
     private func transitionAnimation(for presentation: IslandPresentationState) -> Animation {

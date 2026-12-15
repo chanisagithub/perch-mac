@@ -123,4 +123,60 @@ final class ScreenGeometryTests: XCTestCase {
         )
         XCTAssertEqual(activeChoice?.displayID, externalNotchless.displayID)
     }
+
+    func testContentAwarePeekWidthScalesWithTrackLengthAndRespectsBounds() {
+        let notchedLayout = ScreenGeometryCalculator.computeLayout(for: notchedBuiltIn)
+
+        let shortPeek = ScreenGeometryCalculator.contentAwarePeekSize(
+            for: notchedLayout,
+            primaryText: "Halo",
+            secondaryText: "SZA",
+            hasArtwork: true,
+            isVolumePeek: false
+        )
+        let mediumPeek = ScreenGeometryCalculator.contentAwarePeekSize(
+            for: notchedLayout,
+            primaryText: "Bohemian Rhapsody",
+            secondaryText: "Queen",
+            hasArtwork: true,
+            isVolumePeek: false
+        )
+        let veryLongPeek = ScreenGeometryCalculator.contentAwarePeekSize(
+            for: notchedLayout,
+            primaryText: "A Very Long Track Title That Should Cap Cleanly Before Crowding Menu Bar Icons",
+            secondaryText: "An Equally Long Artist Name",
+            hasArtwork: true,
+            isVolumePeek: false
+        )
+
+        // Height must stay locked to the physical hardware notch height across all lengths.
+        XCTAssertEqual(shortPeek.height, notchedLayout.hardwareNotchSize?.height)
+        XCTAssertEqual(mediumPeek.height, notchedLayout.hardwareNotchSize?.height)
+        XCTAssertEqual(veryLongPeek.height, notchedLayout.hardwareNotchSize?.height)
+
+        // Short tracks stay compact; medium tracks expand to fit; very long tracks cap cleanly.
+        XCTAssertLessThan(shortPeek.width, mediumPeek.width)
+        XCTAssertLessThan(mediumPeek.width, veryLongPeek.width)
+        XCTAssertEqual(veryLongPeek.width, notchedLayout.peekSize.width)
+        XCTAssertLessThanOrEqual(veryLongPeek.width, notchedLayout.windowFrame.width)
+
+        // Notchless floating pill also adapts proportionally within its cap.
+        let notchlessLayout = ScreenGeometryCalculator.computeLayout(for: externalNotchless)
+        let shortPill = ScreenGeometryCalculator.contentAwarePeekSize(
+            for: notchlessLayout,
+            primaryText: "Halo",
+            secondaryText: "SZA",
+            hasArtwork: true,
+            isVolumePeek: false
+        )
+        let longPill = ScreenGeometryCalculator.contentAwarePeekSize(
+            for: notchlessLayout,
+            primaryText: "A Very Long Track Title That Should Cap Cleanly On External Displays",
+            secondaryText: "Artist",
+            hasArtwork: true,
+            isVolumePeek: false
+        )
+        XCTAssertLessThan(shortPill.width, longPill.width)
+        XCTAssertEqual(longPill.width, notchlessLayout.peekSize.width)
+    }
 }

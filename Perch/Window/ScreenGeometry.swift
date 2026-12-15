@@ -223,9 +223,9 @@ enum ScreenGeometryCalculator {
             compactSize = CGSize(width: compactWidth, height: notchHeight)
             compactTopInset = 0
 
-            // Expand strictly horizontally on both sides of the physical notch, keeping the exact
-            // hardware notch height so track-change and volume peeks never drop below the menu bar.
-            let peekWidth = min(maxAvailableWidth, max(compactWidth + 320, 520))
+            // Max horizontal peek envelope (exact physical notch height, widening sideways only).
+            // Actual peek width adapts dynamically to track title / artist width up to this cap.
+            let peekWidth = min(maxAvailableWidth, max(compactWidth + 348, 548))
             peekSize = CGSize(width: peekWidth, height: notchHeight)
             peekTopInset = 0
 
@@ -238,7 +238,7 @@ enum ScreenGeometryCalculator {
             compactSize = fallbackCompactSize
             compactTopInset = fallbackCompactTopInset
 
-            let peekWidth = min(maxAvailableWidth, 356)
+            let peekWidth = min(maxAvailableWidth, 368)
             peekSize = CGSize(width: peekWidth, height: 42)
             peekTopInset = fallbackExpandedTopInset
 
@@ -274,6 +274,65 @@ enum ScreenGeometryCalculator {
             expandedTopInset: expandedTopInset,
             windowFrame: windowFrame
         )
+    }
+
+    /// Computes a content-length-aware horizontal peek size bounded cleanly inside `layout.peekSize`.
+    /// Short titles expand only slightly past the notch; longer titles widen smoothly up to the cap.
+    static func contentAwarePeekSize(
+        for layout: IslandScreenLayout,
+        primaryText: String,
+        secondaryText: String?,
+        hasArtwork: Bool,
+        isVolumePeek: Bool
+    ) -> CGSize {
+        let maxWidth = layout.peekSize.width
+        let height = layout.peekSize.height
+
+        if layout.hasNotch {
+            let notchWidth = layout.hardwareNotchSize?.width ?? 184
+            let maxWing = max(86, (maxWidth - notchWidth) / 2.0)
+            let minWing = min(86, maxWing)
+
+            let primaryWidth = measureTextWidth(primaryText, fontSize: 11.5, weight: .semibold)
+            let leadingIconWidth: CGFloat = hasArtwork ? 18 : 14
+            // 18 outer padding + icon + 7 gap + text + 8 inner notch clearance
+            let leftWingNeeded = 33 + leadingIconWidth + primaryWidth
+
+            let rightWingNeeded: CGFloat
+            if isVolumePeek {
+                // 8 inner gap + 56 level bar + 7 gap + 34 monospaced % + 18 outer padding
+                rightWingNeeded = 123
+            } else if let secondary = secondaryText, !secondary.isEmpty {
+                let secondaryWidth = measureTextWidth(secondary, fontSize: 11.5, weight: .medium)
+                // 8 inner gap + text + 7 gap + 6 dot + 18 outer padding
+                rightWingNeeded = 39 + secondaryWidth
+            } else {
+                // 8 inner gap + 6 dot + 18 outer padding
+                rightWingNeeded = 32
+            }
+
+            let wing = ceil(min(max(max(leftWingNeeded, rightWingNeeded), minWing), maxWing))
+            let totalWidth = min(maxWidth, notchWidth + (wing * 2))
+            return CGSize(width: totalWidth, height: height)
+        } else {
+            let minWidth = min(216, maxWidth)
+            if isVolumePeek {
+                return CGSize(width: min(maxWidth, max(minWidth, 248)), height: height)
+            }
+
+            let primaryWidth = measureTextWidth(primaryText, fontSize: 12, weight: .semibold)
+            let secondaryWidth = (secondaryText.map { measureTextWidth($0, fontSize: 10.5, weight: .regular) }) ?? 0
+            // 10 leading + 26 artwork/icon + 10 spacing + text + 12 spacing + 6 dot + 10 trailing
+            let needed = ceil(74 + max(primaryWidth, secondaryWidth))
+            return CGSize(width: min(max(needed, minWidth), maxWidth), height: height)
+        }
+    }
+
+    private static func measureTextWidth(_ text: String, fontSize: CGFloat, weight: NSFont.Weight) -> CGFloat {
+        guard !text.isEmpty else { return 0 }
+        let font = NSFont.systemFont(ofSize: fontSize, weight: weight)
+        let size = (text as NSString).size(withAttributes: [.font: font])
+        return ceil(size.width)
     }
 }
 
