@@ -31,7 +31,8 @@ struct IslandRootView: View {
         let targetSize = resolvedSize(layout: layout, presentation: presentation, activeEvent: activeEvent)
         let topInset = layout.topInset(for: presentation)
         let isHidden = presentation == .hidden
-        let hideVisualIdlePill = !layout.hasNotch && presentation == .compact && !hasActiveEvent && !model.showIdlePillOnNotchless
+        let hasNotificationGlow = model.hasActiveNotificationGlow
+        let hideVisualIdlePill = !layout.hasNotch && presentation == .compact && !hasActiveEvent && !hasNotificationGlow && !model.showIdlePillOnNotchless
 
         ZStack(alignment: .top) {
             Color.clear
@@ -54,6 +55,10 @@ struct IslandRootView: View {
                 .animation(
                     model.reduceMotion ? .none : .easeInOut(duration: 0.32),
                     value: model.activeAppPalette
+                )
+                .animation(
+                    model.reduceMotion ? .none : .easeInOut(duration: 0.38),
+                    value: model.notificationGlow
                 )
             }
         }
@@ -107,6 +112,8 @@ struct IslandRootView: View {
                     activeLyric: model.activeLyric,
                     weatherStatus: model.weatherStatus,
                     temperatureUnit: model.temperatureUnit,
+                    notificationGlow: model.notificationGlow,
+                    notificationAppIcons: model.notificationAppIcons,
                     appPalette: model.activeAppPalette,
                     matchActiveAppAppearance: model.matchActiveAppAppearance,
                     usesLiquidGlass: model.usesLiquidGlass,
@@ -116,18 +123,22 @@ struct IslandRootView: View {
                     onOpenSettings: { model.onOpenSettings?() },
                     onDismissEvent: { id in model.onDismissEvent?(id) },
                     onMediaCommand: { command in model.onMediaCommand?(command) },
-                    onDismissAgentSession: { id in model.onDismissAgentSession?(id) }
+                    onDismissAgentSession: { id in model.onDismissAgentSession?(id) },
+                    onOpenNotificationApp: { bundleID in model.onOpenNotificationApp?(bundleID) },
+                    onDismissNotificationGlow: { bundleID in model.onDismissNotificationGlow?(bundleID) },
+                    onClearAllNotificationGlows: { model.onClearAllNotificationGlows?() }
                 )
                 .transition(contentTransition)
             }
         }
 
         let usesGlass = model.usesLiquidGlass
+        let notificationAccent: Color? = model.notificationGlow?.primary?.color.swiftUIColor
         let customAccent: Color? = (model.matchActiveAppAppearance && model.activeAppPalette != .perchDefault)
             ? model.activeAppPalette.accent
-            : nil
+            : notificationAccent
         let matteRimColor: Color = (customAccent != nil && presentation != .compact)
-            ? model.activeAppPalette.subtleIslandRim
+            ? (model.activeAppPalette != .perchDefault ? model.activeAppPalette.subtleIslandRim : (notificationAccent?.opacity(0.24) ?? IslandTheme.rimStroke))
             : IslandTheme.rimStroke
 
         if layout.hasNotch {
@@ -220,6 +231,34 @@ struct IslandRootView: View {
                 x: 0,
                 y: presentation == .expanded ? (isGlassActive ? 10 : 8) : (presentation == .peek ? 4 : 3)
             )
+            .background(alignment: .top) {
+                if let glow = model.notificationGlow, !glow.isEmpty {
+                    NotchGlowOverlay(
+                        glow: glow,
+                        hasNotch: true,
+                        topFlare: flare,
+                        bottomRadius: radius,
+                        reduceMotion: model.reduceMotion,
+                        isSuppressed: model.snapshot.isSuppressed,
+                        layerPass: .ambientBloom
+                    )
+                    .transition(.opacity)
+                }
+            }
+            .overlay(alignment: .top) {
+                if let glow = model.notificationGlow, !glow.isEmpty {
+                    NotchGlowOverlay(
+                        glow: glow,
+                        hasNotch: true,
+                        topFlare: flare,
+                        bottomRadius: radius,
+                        reduceMotion: model.reduceMotion,
+                        isSuppressed: model.snapshot.isSuppressed,
+                        layerPass: .crispRim
+                    )
+                    .transition(.opacity)
+                }
+            }
         } else {
             let radius: CGFloat = presentation == .expanded ? 24 : (presentation == .peek ? 18 : 11)
             let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -283,6 +322,34 @@ struct IslandRootView: View {
                 x: 0,
                 y: presentation == .expanded ? (isGlassActive ? 9 : 8) : (isGlassActive ? 3 : 2)
             )
+            .background {
+                if let glow = model.notificationGlow, !glow.isEmpty {
+                    NotchGlowOverlay(
+                        glow: glow,
+                        hasNotch: false,
+                        topFlare: 0,
+                        bottomRadius: radius,
+                        reduceMotion: model.reduceMotion,
+                        isSuppressed: model.snapshot.isSuppressed,
+                        layerPass: .ambientBloom
+                    )
+                    .transition(.opacity)
+                }
+            }
+            .overlay {
+                if let glow = model.notificationGlow, !glow.isEmpty {
+                    NotchGlowOverlay(
+                        glow: glow,
+                        hasNotch: false,
+                        topFlare: 0,
+                        bottomRadius: radius,
+                        reduceMotion: model.reduceMotion,
+                        isSuppressed: model.snapshot.isSuppressed,
+                        layerPass: .crispRim
+                    )
+                    .transition(.opacity)
+                }
+            }
         }
     }
 

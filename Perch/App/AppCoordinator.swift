@@ -45,11 +45,13 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
     private var lastWeatherUseCurrentLocation: Bool
     private var lastWeatherCity: String
     private var lastBottomCornerRadius: Int
+    private var lastNotificationGlowConfig: NotificationGlowModule.Configuration
     private var lastPresentation: IslandPresentationState = .compact
     private var lastPrimaryAgentKind: CodingAgentKind?
     private var agentIconTask: Task<Void, Never>?
     private var hoverWorkItem: DispatchWorkItem?
     private var deadlineWorkItem: DispatchWorkItem?
+    private var previewGlowWorkItem: DispatchWorkItem?
     private var isStarted: Bool = false
 
     override init() {
@@ -60,6 +62,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         self.lastWeatherUseCurrentLocation = store.weatherUseCurrentLocation
         self.lastWeatherCity = store.weatherCity
         self.lastBottomCornerRadius = store.bottomCornerRadius
+        self.lastNotificationGlowConfig = store.notificationGlowConfiguration
         self.viewModel = IslandViewModel(
             snapshot: IslandStateMachine().snapshot,
             layout: nil,
@@ -116,6 +119,15 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         }
         viewModel.onDismissAgentSession = { [weak self] sessionID in
             self?.dismissAgentSession(id: sessionID)
+        }
+        viewModel.onOpenNotificationApp = { [weak self] bundleID in
+            self?.openNotificationApp(bundleID: bundleID)
+        }
+        viewModel.onDismissNotificationGlow = { [weak self] bundleID in
+            self?.dismissNotificationGlow(bundleID: bundleID)
+        }
+        viewModel.onClearAllNotificationGlows = { [weak self] in
+            self?.clearAllNotificationGlows()
         }
 
         registerModules()
@@ -220,6 +232,40 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
                 )
             }
         ))
+
+        moduleHost.register(ModuleDescriptor(
+            id: NotificationGlowModule.moduleID,
+            displayName: "Notification Glow",
+            isEnabled: { $0.enableNotificationGlow },
+            makeInstance: { [weak self] in
+                NotificationGlowModule(
+                    configurationProvider: { [weak self] in
+                        self?.settings.notificationGlowConfiguration ?? NotificationGlowModule.Configuration(
+                            scope: .selectedApps,
+                            watchedApps: [],
+                            style: .pulse,
+                            intensity: .balanced,
+                            pulseDuration: 5.0,
+                            keepUntilOpened: true,
+                            enableHaptic: false
+                        )
+                    },
+                    onViewStateChanged: { [weak self] glowState in
+                        self?.cancelPreviewGlowWork()
+                        self?.viewModel.notificationGlow = glowState
+                    },
+                    onHealthChanged: { [weak self] health in
+                        self?.viewModel.notificationGlowHealth = health
+                    },
+                    onAppIconResolved: { [weak self] bundleID, image in
+                        self?.viewModel.setNotificationAppIcon(image, forBundleIdentifier: bundleID)
+                    },
+                    onTriggerHaptic: { [weak self] in
+                        self?.performHaptic(.peek)
+                    }
+                )
+            }
+        ))
     }
 
     func start() {
@@ -233,9 +279,12 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
                 statusLine: { [weak self] in self?.menuBarStatusLine() ?? "Perch" },
                 isExpanded: { [weak self] in self?.stateMachine.presentation == .expanded },
                 isUserHidden: { [weak self] in self?.stateMachine.suppressionReasons.contains(.userHidden) ?? false },
+                hasActiveNotificationGlow: { [weak self] in self?.viewModel.hasActiveNotificationGlow ?? false },
                 onToggleExpand: { [weak self] in self?.togglePinnedExpanded() },
                 onToggleHidden: { [weak self] in self?.toggleUserHidden() },
                 onPreviewPeek: { [weak self] in self?.triggerPreviewPeek() },
+                onPreviewNotificationGlow: { [weak self] in self?.triggerPreviewNotificationGlow() },
+                onClearNotificationGlow: { [weak self] in self?.clearAllNotificationGlows() },
                 onToggleLaunchAtLogin: { [weak self] in self?.toggleLaunchAtLoginFromMenu() },
                 onOpenSettings: { [weak self] in self?.openSettings() },
                 onQuit: { NSApp.terminate(nil) }
@@ -255,6 +304,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
 
         cancelHoverWork()
         cancelDeadlineWork()
+        cancelPreviewGlowWork()
         agentIconTask?.cancel()
         agentIconTask = nil
         moduleHost.stopAll()
@@ -471,6 +521,9 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         moduleHost
             .runningModule(id: RoundedCornersModule.moduleID, as: RoundedCornersModule.self)?
             .setSuppressed(hideCorners)
+        moduleHost
+            .runningModule(id: NotificationGlowModule.moduleID, as: NotificationGlowModule.self)?
+            .setSuppressed(hideCorners)
     }
 
     private func dispatchMediaCommand(_ command: MediaCommand) {
@@ -483,6 +536,118 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         moduleHost
             .runningModule(id: CodingAgentsModule.moduleID, as: CodingAgentsModule.self)?
             .dismissSession(id: id)
+    }
+
+    private func openNotificationApp(bundleID: String) {
+        if let module = moduleHost.runningModule(id: NotificationGlowModule.moduleID, as: NotificationGlowModule.self) {
+            module.openApp(bundleIdentifier: bundleID)
+            return
+        }
+        clearAllNotificationGlows()
+    }
+
+    private func dismissNotificationGlow(bundleID: String) {
+        if let module = moduleHost.runningModule(id: NotificationGlowModule.moduleID, as: NotificationGlowModule.self) {
+            module.dismissApp(bundleIdentifier: bundleID)
+            return
+        }
+        clearAllNotificationGlows()
+    }
+
+    private func clearAllNotificationGlows() {
+        cancelPreviewGlowWork()
+        if let module = moduleHost.runningModule(id: NotificationGlowModule.moduleID, as: NotificationGlowModule.self) {
+            module.dismissAll()
+        } else {
+            viewModel.notificationGlow = nil
+        }
+    }
+
+    private func recheckNotificationGlowPermission() {
+        moduleHost
+            .runningModule(id: NotificationGlowModule.moduleID, as: NotificationGlowModule.self)?
+            .recheckPermission()
+    }
+
+    private func triggerPreviewNotificationGlow(
+        bundleIdentifier: String? = nil,
+        appName: String? = nil,
+        customColor: GlowRGBColor? = nil
+    ) {
+        let fallbackRule = settings.watchedNotificationApps.first(where: \.isEnabled)
+            ?? settings.watchedNotificationApps.first
+        let targetBundleID = bundleIdentifier ?? fallbackRule?.bundleIdentifier ?? "com.apple.MobileSMS"
+        let targetAppName = appName ?? fallbackRule?.displayName ?? "Messages"
+        let targetCustomColor = customColor ?? fallbackRule?.customColor
+
+        if let module = moduleHost.runningModule(id: NotificationGlowModule.moduleID, as: NotificationGlowModule.self) {
+            module.triggerPreview(
+                bundleIdentifier: targetBundleID,
+                appName: targetAppName,
+                customColor: targetCustomColor
+            )
+            return
+        }
+
+        // Allow instant visual preview even while Notification Glow module is turned off.
+        let duration = TimeInterval(settings.notificationGlowDurationSeconds)
+        let style = settings.notificationGlowStyle
+        let intensity = settings.notificationGlowIntensity
+
+        Task { [weak self] in
+            let resolvedColor: GlowRGBColor
+            if let targetCustomColor {
+                resolvedColor = targetCustomColor
+            } else {
+                let rgb = await AppIconResolver.shared.glowColor(forBundleIdentifier: targetBundleID)
+                resolvedColor = GlowRGBColor(rgb: rgb)
+            }
+            let cgIcon = await AppIconResolver.shared.icon(forBundleIdentifier: targetBundleID)
+
+            await MainActor.run {
+                guard let self else { return }
+                if let cgIcon {
+                    let nsImage = NSImage(cgImage: cgIcon, size: NSSize(width: cgIcon.width, height: cgIcon.height))
+                    self.viewModel.setNotificationAppIcon(nsImage, forBundleIdentifier: targetBundleID)
+                }
+
+                let now = Date()
+                let endsAt = now.addingTimeInterval(duration)
+                let previewItem = ActiveNotificationGlow(
+                    bundleIdentifier: targetBundleID,
+                    appName: targetAppName,
+                    color: resolvedColor,
+                    count: 1,
+                    receivedAt: now,
+                    pulseEndsAt: endsAt,
+                    expiresAt: endsAt,
+                    isPreview: true
+                )
+                self.viewModel.notificationGlow = NotificationGlowViewState(
+                    activeItems: [previewItem],
+                    phase: .pulsing,
+                    style: style,
+                    intensity: intensity,
+                    pulseToken: UUID()
+                )
+
+                self.cancelPreviewGlowWork()
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self else { return }
+                    if self.viewModel.notificationGlow?.primary?.isPreview == true {
+                        self.viewModel.notificationGlow = nil
+                    }
+                    self.previewGlowWorkItem = nil
+                }
+                self.previewGlowWorkItem = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
+            }
+        }
+    }
+
+    private func cancelPreviewGlowWork() {
+        previewGlowWorkItem?.cancel()
+        previewGlowWorkItem = nil
     }
 
     private func runMediaSelfTest() async -> Bool {
@@ -593,6 +758,12 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
             lastBottomCornerRadius = settings.bottomCornerRadius
         }
 
+        let currentGlowConfig = settings.notificationGlowConfiguration
+        let notificationGlowConfigChanged = currentGlowConfig != lastNotificationGlowConfig
+        if notificationGlowConfigChanged {
+            lastNotificationGlowConfig = currentGlowConfig
+        }
+
         moduleHost.reconcile(with: settings)
 
         if let lyrics = moduleHost.runningModule(id: LyricsModule.moduleID, as: LyricsModule.self) {
@@ -603,6 +774,9 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         }
         if cornerRadiusChanged {
             moduleHost.runningModule(id: RoundedCornersModule.moduleID, as: RoundedCornersModule.self)?.rebuildCorners()
+        }
+        if notificationGlowConfigChanged {
+            moduleHost.runningModule(id: NotificationGlowModule.moduleID, as: NotificationGlowModule.self)?.handleConfigurationChanged()
         }
 
         syncModuleVisibility()
@@ -672,12 +846,25 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
             onPreviewPeek: { [weak self] in
                 self?.triggerPreviewPeek()
             },
+            onPreviewNotificationGlow: { [weak self] bundleID, appName, customColor in
+                self?.triggerPreviewNotificationGlow(
+                    bundleIdentifier: bundleID,
+                    appName: appName,
+                    customColor: customColor
+                )
+            },
+            onClearNotificationGlow: { [weak self] in
+                self?.clearAllNotificationGlows()
+            },
+            onRecheckNotificationPermission: { [weak self] in
+                self?.recheckNotificationGlowPermission()
+            },
             onRunMediaSelfTest: { [weak self] in
                 await self?.runMediaSelfTest() ?? false
             }
         )
 
-        let contentSize = NSSize(width: 480, height: 560)
+        let contentSize = NSSize(width: 500, height: 600)
         let hostingView = NSHostingView(rootView: content)
         hostingView.frame = NSRect(origin: .zero, size: contentSize)
         hostingView.autoresizingMask = [.width, .height]

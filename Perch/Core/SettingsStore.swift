@@ -49,6 +49,14 @@ final class SettingsStore {
         static let weatherTemperatureUnit = "perch.extras.weather.unit"
         static let enableRoundedBottomCorners = "perch.extras.roundedCorners.enabled"
         static let bottomCornerRadius = "perch.extras.roundedCorners.radius"
+        static let enableNotificationGlow = "perch.module.notificationGlow.enabled"
+        static let notificationGlowScope = "perch.module.notificationGlow.scope"
+        static let notificationGlowStyle = "perch.module.notificationGlow.style"
+        static let notificationGlowIntensity = "perch.module.notificationGlow.intensity"
+        static let notificationGlowDurationSeconds = "perch.module.notificationGlow.durationSeconds"
+        static let notificationGlowKeepUntilOpened = "perch.module.notificationGlow.keepUntilOpened"
+        static let notificationGlowHaptic = "perch.module.notificationGlow.haptic"
+        static let watchedNotificationApps = "perch.module.notificationGlow.watchedApps"
     }
 
     private let defaults: UserDefaults
@@ -232,6 +240,123 @@ final class SettingsStore {
         }
     }
 
+    // MARK: - Notification Glow (off by default — requires optional Accessibility access)
+
+    var enableNotificationGlow: Bool {
+        didSet {
+            guard enableNotificationGlow != oldValue else { return }
+            defaults.set(enableNotificationGlow, forKey: Key.enableNotificationGlow)
+            onChange?()
+        }
+    }
+
+    var notificationGlowScope: NotificationGlowScope {
+        didSet {
+            guard notificationGlowScope != oldValue else { return }
+            defaults.set(notificationGlowScope.rawValue, forKey: Key.notificationGlowScope)
+            onChange?()
+        }
+    }
+
+    var notificationGlowStyle: NotificationGlowStyle {
+        didSet {
+            guard notificationGlowStyle != oldValue else { return }
+            defaults.set(notificationGlowStyle.rawValue, forKey: Key.notificationGlowStyle)
+            onChange?()
+        }
+    }
+
+    var notificationGlowIntensity: NotificationGlowIntensity {
+        didSet {
+            guard notificationGlowIntensity != oldValue else { return }
+            defaults.set(notificationGlowIntensity.rawValue, forKey: Key.notificationGlowIntensity)
+            onChange?()
+        }
+    }
+
+    var notificationGlowDurationSeconds: Int {
+        didSet {
+            let clamped = Self.clampGlowDuration(notificationGlowDurationSeconds)
+            if notificationGlowDurationSeconds != clamped {
+                notificationGlowDurationSeconds = clamped
+                return
+            }
+            guard notificationGlowDurationSeconds != oldValue else { return }
+            defaults.set(notificationGlowDurationSeconds, forKey: Key.notificationGlowDurationSeconds)
+            onChange?()
+        }
+    }
+
+    var notificationGlowKeepUntilOpened: Bool {
+        didSet {
+            guard notificationGlowKeepUntilOpened != oldValue else { return }
+            defaults.set(notificationGlowKeepUntilOpened, forKey: Key.notificationGlowKeepUntilOpened)
+            onChange?()
+        }
+    }
+
+    var notificationGlowHaptic: Bool {
+        didSet {
+            guard notificationGlowHaptic != oldValue else { return }
+            defaults.set(notificationGlowHaptic, forKey: Key.notificationGlowHaptic)
+            onChange?()
+        }
+    }
+
+    var watchedNotificationApps: [WatchedNotificationApp] {
+        didSet {
+            guard watchedNotificationApps != oldValue else { return }
+            if let data = try? JSONEncoder().encode(watchedNotificationApps) {
+                defaults.set(data, forKey: Key.watchedNotificationApps)
+            }
+            onChange?()
+        }
+    }
+
+    func addWatchedNotificationApp(_ app: WatchedNotificationApp) {
+        let key = app.bundleIdentifier.lowercased()
+        guard !key.isEmpty else { return }
+        if let idx = watchedNotificationApps.firstIndex(where: { $0.bundleIdentifier.lowercased() == key }) {
+            watchedNotificationApps[idx].displayName = app.displayName
+            watchedNotificationApps[idx].isEnabled = true
+        } else {
+            watchedNotificationApps.append(app)
+        }
+    }
+
+    func removeWatchedNotificationApp(bundleIdentifier: String) {
+        let key = bundleIdentifier.lowercased()
+        watchedNotificationApps.removeAll { $0.bundleIdentifier.lowercased() == key }
+    }
+
+    func setWatchedNotificationAppEnabled(bundleIdentifier: String, isEnabled: Bool) {
+        let key = bundleIdentifier.lowercased()
+        guard let idx = watchedNotificationApps.firstIndex(where: { $0.bundleIdentifier.lowercased() == key }) else {
+            return
+        }
+        watchedNotificationApps[idx].isEnabled = isEnabled
+    }
+
+    func setWatchedNotificationAppColor(bundleIdentifier: String, customColor: GlowRGBColor?) {
+        let key = bundleIdentifier.lowercased()
+        guard let idx = watchedNotificationApps.firstIndex(where: { $0.bundleIdentifier.lowercased() == key }) else {
+            return
+        }
+        watchedNotificationApps[idx].customColor = customColor
+    }
+
+    var notificationGlowConfiguration: NotificationGlowModule.Configuration {
+        NotificationGlowModule.Configuration(
+            scope: notificationGlowScope,
+            watchedApps: watchedNotificationApps,
+            style: notificationGlowStyle,
+            intensity: notificationGlowIntensity,
+            pulseDuration: TimeInterval(notificationGlowDurationSeconds),
+            keepUntilOpened: notificationGlowKeepUntilOpened,
+            enableHaptic: notificationGlowHaptic
+        )
+    }
+
     var hoverDelay: TimeInterval {
         Double(hoverDelayMilliseconds) / 1000.0
     }
@@ -334,9 +459,59 @@ final class SettingsStore {
         } else {
             self.bottomCornerRadius = 12
         }
+
+        self.enableNotificationGlow = defaults.object(forKey: Key.enableNotificationGlow) != nil
+            ? defaults.bool(forKey: Key.enableNotificationGlow)
+            : false
+
+        if let raw = defaults.string(forKey: Key.notificationGlowScope),
+           let parsed = NotificationGlowScope(rawValue: raw) {
+            self.notificationGlowScope = parsed
+        } else {
+            self.notificationGlowScope = .selectedApps
+        }
+
+        if let raw = defaults.string(forKey: Key.notificationGlowStyle),
+           let parsed = NotificationGlowStyle(rawValue: raw) {
+            self.notificationGlowStyle = parsed
+        } else {
+            self.notificationGlowStyle = .pulse
+        }
+
+        if let raw = defaults.string(forKey: Key.notificationGlowIntensity),
+           let parsed = NotificationGlowIntensity(rawValue: raw) {
+            self.notificationGlowIntensity = parsed
+        } else {
+            self.notificationGlowIntensity = .balanced
+        }
+
+        if defaults.object(forKey: Key.notificationGlowDurationSeconds) != nil {
+            self.notificationGlowDurationSeconds = Self.clampGlowDuration(defaults.integer(forKey: Key.notificationGlowDurationSeconds))
+        } else {
+            self.notificationGlowDurationSeconds = 5
+        }
+
+        self.notificationGlowKeepUntilOpened = defaults.object(forKey: Key.notificationGlowKeepUntilOpened) != nil
+            ? defaults.bool(forKey: Key.notificationGlowKeepUntilOpened)
+            : true
+
+        self.notificationGlowHaptic = defaults.object(forKey: Key.notificationGlowHaptic) != nil
+            ? defaults.bool(forKey: Key.notificationGlowHaptic)
+            : false
+
+        if let data = defaults.data(forKey: Key.watchedNotificationApps),
+           let decoded = try? JSONDecoder().decode([WatchedNotificationApp].self, from: data) {
+            self.watchedNotificationApps = decoded
+        } else {
+            self.watchedNotificationApps = []
+        }
     }
 
     private static func clampHoverDelay(_ value: Int) -> Int {
         min(max(value, 60), 600)
+    }
+
+    private static func clampGlowDuration(_ value: Int) -> Int {
+        min(max(value, 2), 15)
     }
 }

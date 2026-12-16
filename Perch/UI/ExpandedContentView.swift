@@ -11,6 +11,8 @@ struct ExpandedContentView: View {
     let activeLyric: ActiveLyric?
     let weatherStatus: WeatherStatus
     let temperatureUnit: TemperatureUnit
+    let notificationGlow: NotificationGlowViewState?
+    let notificationAppIcons: [String: NSImage]
     let appPalette: AppColorPalette
     let matchActiveAppAppearance: Bool
     let usesLiquidGlass: Bool
@@ -21,6 +23,9 @@ struct ExpandedContentView: View {
     let onDismissEvent: (String) -> Void
     let onMediaCommand: (MediaCommand) -> Void
     let onDismissAgentSession: (String) -> Void
+    let onOpenNotificationApp: (String) -> Void
+    let onDismissNotificationGlow: (String) -> Void
+    let onClearAllNotificationGlows: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -49,12 +54,25 @@ struct ExpandedContentView: View {
             }
             return "Audio"
         default:
+            if let glow = notificationGlow, let primary = glow.primary {
+                let total = glow.activeItems.reduce(0) { $0 + $1.count }
+                if primary.isPreview {
+                    return "Glow Preview"
+                }
+                return total > 1 ? "\(total) notifications" : "Notification"
+            }
             return nil
         }
     }
 
     private var headerRow: some View {
-        let usesCustomAppAccent = matchActiveAppAppearance && appPalette != .perchDefault
+        let primaryGlowAccent: Color? = (snapshot.activeEvent == nil)
+            ? notificationGlow?.primary?.color.swiftUIColor
+            : nil
+        let usesCustomAppAccent = (matchActiveAppAppearance && appPalette != .perchDefault) || primaryGlowAccent != nil
+        let resolvedHeaderAccent = (matchActiveAppAppearance && appPalette != .perchDefault)
+            ? appPalette.accent
+            : (primaryGlowAccent ?? appPalette.accent)
 
         return GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
@@ -63,15 +81,15 @@ struct ExpandedContentView: View {
                 if let badge = headerBadgeText {
                     Text(badge)
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(usesCustomAppAccent ? appPalette.accent : IslandTheme.secondaryText)
+                        .foregroundStyle(usesCustomAppAccent ? resolvedHeaderAccent : IslandTheme.secondaryText)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .perchGlassPill(
                             usesLiquidGlass: usesLiquidGlass,
-                            tint: usesCustomAppAccent ? appPalette.accent.opacity(0.24) : nil,
-                            fallbackFill: usesCustomAppAccent ? appPalette.accent.opacity(0.16) : IslandTheme.surfaceCard
+                            tint: usesCustomAppAccent ? resolvedHeaderAccent.opacity(0.24) : nil,
+                            fallbackFill: usesCustomAppAccent ? resolvedHeaderAccent.opacity(0.16) : IslandTheme.surfaceCard
                         )
                 }
 
@@ -131,6 +149,9 @@ struct ExpandedContentView: View {
         case .agent:
             return activeAgentAppIcon
         default:
+            if let primary = notificationGlow?.primary {
+                return notificationAppIcons[primary.bundleIdentifier.lowercased()]
+            }
             return nil
         }
     }
@@ -177,13 +198,21 @@ struct ExpandedContentView: View {
         if let activeEvent = snapshot.activeEvent {
             switch activeEvent.kind {
             case .agent where !agentSessions.isEmpty:
-                agentsCard(agentSessions)
+                VStack(spacing: 6) {
+                    agentsCard(agentSessions)
+                    if let glow = notificationGlow, !glow.isEmpty {
+                        compactNotificationGlowFooter(glow)
+                    }
+                }
 
             case .nowPlaying where nowPlaying != nil:
                 if let media = nowPlaying {
                     VStack(spacing: 8) {
                         nowPlayingCard(media)
-                        if !agentSessions.isEmpty {
+                        if let glow = notificationGlow, !glow.isEmpty,
+                           !agentSessions.contains(where: { $0.status == .needsInput }) {
+                            compactNotificationGlowFooter(glow)
+                        } else if !agentSessions.isEmpty {
                             compactAgentsFooter(agentSessions)
                         }
                     }
@@ -201,10 +230,268 @@ struct ExpandedContentView: View {
                 activeEventCard(activeEvent)
             }
         } else if !agentSessions.isEmpty {
-            agentsCard(agentSessions)
+            VStack(spacing: 6) {
+                agentsCard(agentSessions)
+                if let glow = notificationGlow, !glow.isEmpty {
+                    compactNotificationGlowFooter(glow)
+                }
+            }
+        } else if let glow = notificationGlow, !glow.isEmpty {
+            notificationGlowCard(glow)
         } else {
             idleStatusCard
         }
+    }
+
+    // MARK: - Notification Glow Cards
+
+    private func notificationGlowCard(_ glow: NotificationGlowViewState) -> some View {
+        let items = glow.activeItems
+        let primaryAccent = glow.primary?.color.swiftUIColor ?? IslandTheme.accentCoral
+
+        return Group {
+            if items.count == 1, let item = items.first {
+                singleNotificationGlowCard(item)
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 6) {
+                        ForEach(items) { item in
+                            notificationGlowRow(item)
+                        }
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .perchGlassCard(usesLiquidGlass: usesLiquidGlass, accent: primaryAccent, cornerRadius: 14)
+            }
+        }
+    }
+
+    private func singleNotificationGlowCard(_ item: ActiveNotificationGlow) -> some View {
+        let accent = item.color.swiftUIColor
+        let canOpenApp = !item.bundleIdentifier.lowercased().hasPrefix("notification.app.")
+
+        return HStack(spacing: 12) {
+            notificationAppIconView(item, size: 38, cornerRadius: 10)
+
+            VStack(alignment: .leading, spacing: 2.5) {
+                HStack(spacing: 6) {
+                    Text(item.appName)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(IslandTheme.primaryText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    if item.count > 1 {
+                        Text("\(item.count)")
+                            .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                            .foregroundStyle(accent)
+                            .padding(.horizontal, 5.5)
+                            .padding(.vertical, 1.5)
+                            .background(accent.opacity(0.20), in: Capsule())
+                    }
+                }
+
+                Text(item.isPreview ? "Ambient notch glow preview" : "Unread notification · \(relativeTimeLabel(since: item.receivedAt))")
+                    .font(.system(size: 11, weight: .regular))
+                    .foregroundStyle(IslandTheme.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            HStack(spacing: 6) {
+                if canOpenApp && !item.isPreview {
+                    Button {
+                        onOpenNotificationApp(item.bundleIdentifier)
+                    } label: {
+                        Text("Open")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(IslandTheme.primaryText)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4.5)
+                            .perchGlassPill(
+                                usesLiquidGlass: usesLiquidGlass,
+                                tint: accent.opacity(0.28),
+                                fallbackFill: accent.opacity(0.22),
+                                interactive: true
+                            )
+                    }
+                    .buttonStyle(PerchInteractiveButtonStyle(reduceMotion: reduceMotion, hoverScale: 1.04, pressScale: 0.94))
+                    .help("Open \(item.appName) and clear glow")
+                }
+
+                Button {
+                    onDismissNotificationGlow(item.bundleIdentifier)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(IslandTheme.secondaryText)
+                        .frame(width: 22, height: 22)
+                        .perchGlassCircleButton(usesLiquidGlass: usesLiquidGlass)
+                }
+                .buttonStyle(PerchInteractiveButtonStyle(reduceMotion: reduceMotion))
+                .help("Dismiss notification glow")
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .perchGlassCard(usesLiquidGlass: usesLiquidGlass, accent: accent, cornerRadius: 14)
+    }
+
+    private func notificationGlowRow(_ item: ActiveNotificationGlow) -> some View {
+        let accent = item.color.swiftUIColor
+        let canOpenApp = !item.bundleIdentifier.lowercased().hasPrefix("notification.app.")
+
+        return HStack(spacing: 8) {
+            notificationAppIconView(item, size: 22, cornerRadius: 6)
+
+            Text(item.appName)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(IslandTheme.primaryText)
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            if item.count > 1 {
+                Text("\(item.count)")
+                    .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(accent)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(accent.opacity(0.20), in: Capsule())
+            }
+
+            Spacer(minLength: 4)
+
+            if canOpenApp && !item.isPreview {
+                Button {
+                    onOpenNotificationApp(item.bundleIdentifier)
+                } label: {
+                    Text("Open")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(accent)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .perchGlassPill(
+                            usesLiquidGlass: usesLiquidGlass,
+                            tint: accent.opacity(0.22),
+                            fallbackFill: accent.opacity(0.16),
+                            interactive: true
+                        )
+                }
+                .buttonStyle(PerchInteractiveButtonStyle(reduceMotion: reduceMotion, hoverScale: 1.04, pressScale: 0.94))
+            }
+
+            Button {
+                onDismissNotificationGlow(item.bundleIdentifier)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(IslandTheme.tertiaryText)
+                    .frame(width: 18, height: 18)
+                    .perchGlassCircleButton(usesLiquidGlass: usesLiquidGlass, fallbackFill: Color.white.opacity(0.06))
+            }
+            .buttonStyle(PerchInteractiveButtonStyle(reduceMotion: reduceMotion))
+            .help("Dismiss glow")
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(
+            Color.white.opacity(usesLiquidGlass ? 0.05 : 0.03),
+            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+    }
+
+    private func compactNotificationGlowFooter(_ glow: NotificationGlowViewState) -> some View {
+        let primary = glow.activeItems[0]
+        let accent = primary.color.swiftUIColor
+        let extra = glow.activeItems.count > 1 ? " +\(glow.activeItems.count - 1)" : ""
+        let canOpenApp = !primary.bundleIdentifier.lowercased().hasPrefix("notification.app.")
+
+        return HStack(spacing: 7) {
+            Circle()
+                .fill(accent)
+                .frame(width: 6, height: 6)
+                .shadow(color: accent.opacity(0.75), radius: 3)
+
+            Text("\(primary.appName)\(extra)")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(IslandTheme.primaryText)
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            Text(primary.count > 1 ? "· \(primary.count) notifications" : "· Notification")
+                .font(.system(size: 10.5, weight: .regular))
+                .foregroundStyle(IslandTheme.secondaryText)
+                .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            if canOpenApp && !primary.isPreview {
+                Button {
+                    onOpenNotificationApp(primary.bundleIdentifier)
+                } label: {
+                    Text("Open")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(accent)
+                }
+                .buttonStyle(.plain)
+            }
+
+            Button {
+                onClearAllNotificationGlows()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(IslandTheme.tertiaryText)
+                    .frame(width: 16, height: 16)
+            }
+            .buttonStyle(.plain)
+            .help("Clear notification glow")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .perchGlassCard(usesLiquidGlass: usesLiquidGlass, accent: accent, cornerRadius: 10)
+    }
+
+    @ViewBuilder
+    private func notificationAppIconView(_ item: ActiveNotificationGlow, size: CGFloat, cornerRadius: CGFloat) -> some View {
+        let accent = item.color.swiftUIColor
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+
+        ZStack {
+            shape.fill(accent.opacity(usesLiquidGlass ? 0.22 : 0.16))
+            if let icon = notificationAppIcons[item.bundleIdentifier.lowercased()] {
+                Image(nsImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: size * 0.72, height: size * 0.72)
+                    .clipShape(RoundedRectangle(cornerRadius: max(4, cornerRadius * 0.65), style: .continuous))
+            } else {
+                Image(systemName: "bell.badge.fill")
+                    .font(.system(size: size * 0.44, weight: .semibold))
+                    .foregroundStyle(accent)
+            }
+        }
+        .frame(width: size, height: size)
+        .overlay {
+            shape.strokeBorder(
+                usesLiquidGlass
+                    ? AnyShapeStyle(IslandTheme.specularRimGradient(accent: accent, topOpacity: 0.36, bottomOpacity: 0.08))
+                    : AnyShapeStyle(accent.opacity(0.32)),
+                lineWidth: 0.65
+            )
+        }
+    }
+
+    private func relativeTimeLabel(since date: Date) -> String {
+        let elapsed = max(0, Int(Date().timeIntervalSince(date)))
+        if elapsed < 60 { return "Just now" }
+        let minutes = elapsed / 60
+        if minutes < 60 { return "\(minutes)m ago" }
+        return "\(minutes / 60)h ago"
     }
 
     // MARK: - Coding Agents Multi-Session Card

@@ -23,12 +23,38 @@ final class IslandViewModel {
     var activeLyric: ActiveLyric?
     var weatherStatus: WeatherStatus = .off
     var temperatureUnit: TemperatureUnit = .celsius
+    var notificationGlow: NotificationGlowViewState?
+    var notificationGlowHealth: NotificationGlowHealth = .stopped
+    var notificationAppIcons: [String: NSImage] = [:]
 
     var onTogglePin: (@MainActor () -> Void)?
     var onOpenSettings: (@MainActor () -> Void)?
     var onDismissEvent: (@MainActor (String) -> Void)?
     var onMediaCommand: (@MainActor (MediaCommand) -> Void)?
     var onDismissAgentSession: (@MainActor (String) -> Void)?
+    var onOpenNotificationApp: (@MainActor (String) -> Void)?
+    var onDismissNotificationGlow: (@MainActor (String) -> Void)?
+    var onClearAllNotificationGlows: (@MainActor () -> Void)?
+
+    var hasActiveNotificationGlow: Bool {
+        notificationGlow?.isEmpty == false
+    }
+
+    func notificationAppIcon(forBundleIdentifier bundleID: String) -> NSImage? {
+        notificationAppIcons[bundleID.lowercased()]
+    }
+
+    func setNotificationAppIcon(_ image: NSImage, forBundleIdentifier bundleID: String) {
+        let key = bundleID.lowercased()
+        notificationAppIcons[key] = image
+        if notificationAppIcons.count > 16 {
+            let activeKeys = Set((notificationGlow?.activeItems ?? []).map { $0.bundleIdentifier.lowercased() })
+            for existingKey in Array(notificationAppIcons.keys) where existingKey != key && !activeKeys.contains(existingKey) {
+                notificationAppIcons.removeValue(forKey: existingKey)
+                if notificationAppIcons.count <= 16 { break }
+            }
+        }
+    }
 
     var usesLiquidGlass: Bool {
         enableLiquidGlass && !reduceTransparency

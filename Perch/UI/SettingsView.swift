@@ -17,6 +17,9 @@ struct SettingsView: View {
     private let systemHapticsDisabled: Bool
     private let onToggleLaunchAtLogin: @MainActor (Bool) throws -> LaunchAtLoginSnapshot
     private let onPreviewPeek: @MainActor () -> Void
+    private let onPreviewNotificationGlow: @MainActor (String?, String?, GlowRGBColor?) -> Void
+    private let onClearNotificationGlow: @MainActor () -> Void
+    private let onRecheckNotificationPermission: @MainActor () -> Void
     private let onRunMediaSelfTest: @MainActor () async -> Bool
 
     init(
@@ -26,6 +29,9 @@ struct SettingsView: View {
         systemHapticsDisabled: Bool,
         onToggleLaunchAtLogin: @escaping @MainActor (Bool) throws -> LaunchAtLoginSnapshot,
         onPreviewPeek: @escaping @MainActor () -> Void,
+        onPreviewNotificationGlow: @escaping @MainActor (String?, String?, GlowRGBColor?) -> Void = { _, _, _ in },
+        onClearNotificationGlow: @escaping @MainActor () -> Void = {},
+        onRecheckNotificationPermission: @escaping @MainActor () -> Void = {},
         onRunMediaSelfTest: @escaping @MainActor () async -> Bool
     ) {
         self.settings = settings
@@ -37,6 +43,9 @@ struct SettingsView: View {
         self.systemHapticsDisabled = systemHapticsDisabled
         self.onToggleLaunchAtLogin = onToggleLaunchAtLogin
         self.onPreviewPeek = onPreviewPeek
+        self.onPreviewNotificationGlow = onPreviewNotificationGlow
+        self.onClearNotificationGlow = onClearNotificationGlow
+        self.onRecheckNotificationPermission = onRecheckNotificationPermission
         self.onRunMediaSelfTest = onRunMediaSelfTest
     }
 
@@ -64,6 +73,14 @@ struct SettingsView: View {
                     Toggle("Match active app colors & icon", isOn: $settings.matchActiveAppAppearance)
                         .help("Adapts island accent colors and replaces the header icon with the active app's native icon (e.g. Spotify, Music, Safari).")
                 }
+
+                NotificationGlowSettingsSection(
+                    settings: settings,
+                    viewModel: viewModel,
+                    onPreviewGlow: onPreviewNotificationGlow,
+                    onClearGlow: onClearNotificationGlow,
+                    onRecheckPermission: onRecheckNotificationPermission
+                )
 
                 Section("Coding Agents") {
                 Toggle("Enable Coding Agents listener", isOn: $settings.enableCodingAgents)
@@ -330,7 +347,7 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .scrollContentBackground(usesGlass ? .hidden : .visible)
         }
-        .frame(width: 480, height: 560)
+        .frame(width: 500, height: 600)
         .background {
             if usesGlass {
                 ZStack {

@@ -8,9 +8,12 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         var statusLine: @MainActor () -> String
         var isExpanded: @MainActor () -> Bool
         var isUserHidden: @MainActor () -> Bool
+        var hasActiveNotificationGlow: @MainActor () -> Bool
         var onToggleExpand: @MainActor () -> Void
         var onToggleHidden: @MainActor () -> Void
         var onPreviewPeek: @MainActor () -> Void
+        var onPreviewNotificationGlow: @MainActor () -> Void
+        var onClearNotificationGlow: @MainActor () -> Void
         var onToggleLaunchAtLogin: @MainActor () -> Void
         var onOpenSettings: @MainActor () -> Void
         var onQuit: @MainActor () -> Void
@@ -24,6 +27,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private let toggleExpandItem = NSMenuItem(title: "Expand Island", action: #selector(handleToggleExpand), keyEquivalent: "")
     private let toggleHideItem = NSMenuItem(title: "Hide Island", action: #selector(handleToggleHidden), keyEquivalent: "")
     private let previewPeekItem = NSMenuItem(title: "Preview Peek Event", action: #selector(handlePreviewPeek), keyEquivalent: "")
+    private let previewGlowItem = NSMenuItem(title: "Preview Notification Glow", action: #selector(handlePreviewGlow), keyEquivalent: "")
+    private let clearGlowItem = NSMenuItem(title: "Clear Notification Glow", action: #selector(handleClearGlow), keyEquivalent: "")
     private let launchAtLoginItem = NSMenuItem(title: "Launch at Login", action: #selector(handleToggleLaunchAtLogin), keyEquivalent: "")
     private let settingsItem = NSMenuItem(title: "Settings…", action: #selector(handleOpenSettings), keyEquivalent: ",")
     private let quitItem = NSMenuItem(title: "Quit Perch", action: #selector(handleQuit), keyEquivalent: "q")
@@ -48,7 +53,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
         statusLineItem.isEnabled = false
 
-        for item in [toggleExpandItem, toggleHideItem, previewPeekItem, launchAtLoginItem, settingsItem, quitItem] {
+        for item in [toggleExpandItem, toggleHideItem, previewPeekItem, previewGlowItem, clearGlowItem, launchAtLoginItem, settingsItem, quitItem] {
             item.target = self
         }
 
@@ -58,6 +63,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(toggleExpandItem)
         menu.addItem(toggleHideItem)
         menu.addItem(previewPeekItem)
+        menu.addItem(previewGlowItem)
+        menu.addItem(clearGlowItem)
         menu.addItem(.separator())
         menu.addItem(launchAtLoginItem)
         menu.addItem(settingsItem)
@@ -76,6 +83,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         toggleExpandItem.title = actions.isExpanded() ? "Collapse Island" : "Expand Island"
         toggleExpandItem.isEnabled = !actions.isUserHidden()
         toggleHideItem.title = actions.isUserHidden() ? "Show Island" : "Hide Island"
+        clearGlowItem.isHidden = !actions.hasActiveNotificationGlow()
         launchAtLoginItem.state = LaunchAtLogin.snapshot().isEnabled ? .on : .off
     }
 
@@ -89,6 +97,14 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func handlePreviewPeek() {
         actions.onPreviewPeek()
+    }
+
+    @objc private func handlePreviewGlow() {
+        actions.onPreviewNotificationGlow()
+    }
+
+    @objc private func handleClearGlow() {
+        actions.onClearNotificationGlow()
     }
 
     @objc private func handleToggleLaunchAtLogin() {
