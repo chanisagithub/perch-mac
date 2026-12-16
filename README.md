@@ -4,6 +4,7 @@ A lightweight, native macOS notch utility built with Swift, SwiftUI, and AppKit.
 
 ## Features
 
+- **AirDrop Drop Zone & Shelf** — Drag files, folders, promised files (Photos, Mail, Safari), links, text, or images onto the notch to hand off to Apple's AirDrop picker or park temporarily on an in-memory **Shelf** (up to 20 items, drag-out to Finder/Mail/Slack, configurable auto-expiry, lazy `<= 64 pt` Quick Look thumbnails released on collapse). Includes a **"Send via AirDrop…"** menu bar item for keyboard and VoiceOver access.
 - **Now Playing** — Album artwork, playback controls, progress scrubber, brief track-change peeks, and adaptive accent colors/icons matching your media app.
 - **Notification Glow** *(opt-in)* — Subtle ambient lighting around the notch contour (or floating pill) in the notifying app's brand, icon, or custom color. Includes **Pulse**, **Halo**, and **Minimal** styles, per-app rules, and an optional static unread rim that clears automatically when you switch to that app.
 - **Coding Agents** — Live status for concurrent **Claude Code** and **Codex** sessions (*working*, *needs input*, *done*) showing project folder names only.
@@ -59,6 +60,8 @@ By default, `./Scripts/build.sh` uses ad-hoc signing (`-`), which works immediat
 
 ## Optional Feature Setup
 
+- **AirDrop Drop Zone & Shelf:** Enabled by default. Configure **Show drop targets** (*Near the notch* or *As soon as a file drag starts*) and **Shelf auto-expiry** (default 24 hours) under **Perch → Settings → AirDrop & Shelf**, or use **Perch menu bar → Send via AirDrop…** without dragging.
+  - **Limits:** AirDrop is exposed to macOS apps solely through Apple's public `NSSharingService(named: .sendViaAirDrop)` system picker. Perch does not list nearby devices in the island or preselect recipients, never uses private frameworks, and never claims a transfer was "delivered" or "accepted" (it shows *"Sent"* only after the system `didShareItems` callback, and shows nothing if you close the picker). On macOS 27+, holding a drag at the very top screen edge can trigger Mission Control; switch **Show drop targets** to *As soon as a file drag starts* if you prefer not to drag to the top edge.
 - **Notification Glow:** Open **Perch → Settings → Notification Glow**, toggle it on, grant **Accessibility** access when prompted, and pick the apps you want to watch (use **Preview Glow** to test styles and colors anytime).
 - **Coding Agents (Claude Code & Codex):** Open **Perch → Settings → Coding Agents** and click **Install** next to Claude Code or Codex. *(Codex requires approving user hooks once via `/hooks` inside Codex.)*
 - **Run unit tests:**
@@ -68,7 +71,7 @@ By default, `./Scripts/build.sh` uses ad-hoc signing (`-`), which works immediat
 
 ## Privacy & Permissions
 
-- **Core features:** No special permissions required.
+- **Core features (including AirDrop Drop Zone & Shelf):** No special permissions required. Drag detection uses `NSEvent.addGlobalMonitorForEvents` for mouse drag/up events only (no Accessibility, Bluetooth, Local Network, or Files & Folders permission needed). Original files and folders are held by URL without copying; temporary copies for file promises, raw images, or AirDrop text live under `~/Library/Caches/com.perch.mac/Drops/<uuid>/`, are deleted on share/failure/cancel/shelf-removal/expiry, and orphaned folders are swept at launch. Filenames and file contents are never logged.
 - **Notification Glow *(off by default)*:** Requires **Accessibility** access (`System Settings → Privacy & Security → Accessibility`) to detect incoming Notification Center banners. Reads only app names in memory — message text is never stored or logged.
 - **Coding Agents:** Listens strictly on `127.0.0.1` with a local bearer token; never stores or forwards prompts or code.
 - **Network usage:** Zero outbound network requests unless you enable **Synced Lyrics** (`lrclib.net`, track metadata only) or **Weather** (`open-meteo.com`, manual city name or optional Location Services).

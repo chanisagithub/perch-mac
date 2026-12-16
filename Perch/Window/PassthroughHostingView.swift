@@ -19,14 +19,24 @@ final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
 @MainActor
 final class PassthroughContainerView<Content: View>: NSView {
     private let hostingView: FirstMouseHostingView<Content>
+    private let dropDestinationView: DropDestinationView
     private var trackingArea: NSTrackingArea?
     private var interactiveRect: CGRect = .zero
     private var isSuppressed: Bool = false
 
     var onHoverChanged: (@MainActor (Bool) -> Void)?
+    var dropDestinationCallbacks: DropDestinationView.Callbacks? {
+        get { dropDestinationView.callbacks }
+        set { dropDestinationView.callbacks = newValue }
+    }
+
+    var isDropDestinationRegistered: Bool {
+        dropDestinationView.isDropRegistered
+    }
 
     init(rootView: Content, frame: NSRect) {
         self.hostingView = FirstMouseHostingView(rootView: rootView)
+        self.dropDestinationView = DropDestinationView(frame: .zero)
         super.init(frame: frame)
 
         wantsLayer = true
@@ -35,6 +45,7 @@ final class PassthroughContainerView<Content: View>: NSView {
         hostingView.frame = bounds
         hostingView.autoresizingMask = [.width, .height]
         addSubview(hostingView)
+        addSubview(dropDestinationView)
     }
 
     @available(*, unavailable)
@@ -57,22 +68,30 @@ final class PassthroughContainerView<Content: View>: NSView {
         onHoverChanged?(false)
     }
 
-    /// Updates the hit-test and hover-tracking bounds when the island state or screen geometry changes.
+    /// Updates the hit-test, hover-tracking, and drop-destination state when presentation or screen geometry changes.
+    /// Guarantees `unregisterDraggedTypes()` and click-through restoration whenever `isDropMode == false`.
     func updateInteractiveArea(
         interactiveRect: CGRect,
         trackingRect: CGRect,
-        isSuppressed: Bool
+        isSuppressed: Bool,
+        isDropMode: Bool = false
     ) {
         self.interactiveRect = interactiveRect
         self.isSuppressed = isSuppressed
         window?.ignoresMouseEvents = isSuppressed
+
+        if isDropMode && !isSuppressed && !interactiveRect.isEmpty {
+            dropDestinationView.activate(frame: interactiveRect)
+        } else {
+            dropDestinationView.deactivate()
+        }
 
         if let existing = trackingArea {
             removeTrackingArea(existing)
             trackingArea = nil
         }
 
-        guard !isSuppressed, !trackingRect.isEmpty else { return }
+        guard !isSuppressed, !isDropMode, !trackingRect.isEmpty else { return }
 
         let clampedRect = trackingRect.intersection(bounds)
         guard !clampedRect.isEmpty else { return }

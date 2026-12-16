@@ -20,7 +20,11 @@ struct SettingsView: View {
     private let onPreviewNotificationGlow: @MainActor (String?, String?, GlowRGBColor?) -> Void
     private let onClearNotificationGlow: @MainActor () -> Void
     private let onRecheckNotificationPermission: @MainActor () -> Void
+    private let onSendViaAirDrop: @MainActor () -> Void
+    private let onClearShelf: @MainActor () -> Void
     private let onRunMediaSelfTest: @MainActor () async -> Bool
+
+    private let shelfExpiryChoices: [Int] = [1, 6, 12, 24, 48]
 
     init(
         settings: SettingsStore,
@@ -32,6 +36,8 @@ struct SettingsView: View {
         onPreviewNotificationGlow: @escaping @MainActor (String?, String?, GlowRGBColor?) -> Void = { _, _, _ in },
         onClearNotificationGlow: @escaping @MainActor () -> Void = {},
         onRecheckNotificationPermission: @escaping @MainActor () -> Void = {},
+        onSendViaAirDrop: @escaping @MainActor () -> Void = {},
+        onClearShelf: @escaping @MainActor () -> Void = {},
         onRunMediaSelfTest: @escaping @MainActor () async -> Bool
     ) {
         self.settings = settings
@@ -46,6 +52,8 @@ struct SettingsView: View {
         self.onPreviewNotificationGlow = onPreviewNotificationGlow
         self.onClearNotificationGlow = onClearNotificationGlow
         self.onRecheckNotificationPermission = onRecheckNotificationPermission
+        self.onSendViaAirDrop = onSendViaAirDrop
+        self.onClearShelf = onClearShelf
         self.onRunMediaSelfTest = onRunMediaSelfTest
     }
 
@@ -72,6 +80,55 @@ struct SettingsView: View {
 
                     Toggle("Match active app colors & icon", isOn: $settings.matchActiveAppAppearance)
                         .help("Adapts island accent colors and replaces the header icon with the active app's native icon (e.g. Spotify, Music, Safari).")
+                }
+
+                Section("AirDrop & Shelf") {
+                    Toggle("Enable AirDrop drop zone & shelf", isOn: $settings.enableAirDropZone)
+                        .help("Drag files, folders, links, text, or images to the island to AirDrop or hold temporarily on the Shelf.")
+
+                    HStack {
+                        Text("Drag detector")
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(settings.enableAirDropZone ? viewModel.dropZoneHealth.label : "Off (not allocated)")
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(.caption)
+
+                    if settings.enableAirDropZone {
+                        Picker("Show drop targets", selection: $settings.dropZoneTriggerMode) {
+                            ForEach(DropZoneTriggerMode.allCases) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+
+                        Text(settings.dropZoneTriggerMode.subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        Picker("Shelf auto-expiry", selection: $settings.shelfExpiryHours) {
+                            ForEach(shelfExpiryChoices, id: \.self) { hours in
+                                Text(hours == 1 ? "1 hour" : "\(hours) hours").tag(hours)
+                            }
+                        }
+                    }
+
+                    HStack {
+                        Text("Uses macOS AirDrop picker (no recipient preselection)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        if !viewModel.shelfItems.isEmpty {
+                            Button("Clear Shelf (\(viewModel.shelfItems.count))") {
+                                onClearShelf()
+                            }
+                            .buttonStyle(.glass)
+                        }
+                        Button("Send via AirDrop…") {
+                            onSendViaAirDrop()
+                        }
+                        .buttonStyle(.glass)
+                    }
                 }
 
                 NotificationGlowSettingsSection(

@@ -21,6 +21,10 @@ struct PeekContentView: View {
         event?.id == PowerDevicesModule.volumeEventID && volume != nil
     }
 
+    private var isDropPreparingPeek: Bool {
+        event?.id == DropZoneModule.preparingEventID
+    }
+
     private var waveformAccentRGB: AppIconColorExtractor.RGBTriple {
         if matchActiveAppAppearance, let artworkRGB = nowPlaying?.artworkAccent {
             return artworkRGB
@@ -97,6 +101,10 @@ struct PeekContentView: View {
                                 reduceMotion: reduceMotion,
                                 isSuppressed: isSuppressed
                             )
+                        } else if isDropPreparingPeek {
+                            ProgressView()
+                                .controlSize(.mini)
+                                .tint(IslandTheme.accentCoral)
                         } else {
                             Circle()
                                 .fill(accent)
@@ -180,6 +188,10 @@ struct PeekContentView: View {
                             reduceMotion: reduceMotion,
                             isSuppressed: isSuppressed
                         )
+                    } else if isDropPreparingPeek {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(IslandTheme.accentCoral)
                     } else {
                         Circle()
                             .fill(accent)
@@ -200,6 +212,11 @@ struct PeekContentView: View {
             if isCharging { return IslandTheme.accentMint }
             if let level, level <= 0.20 { return IslandTheme.accentCoral }
             return IslandTheme.primaryText
+        }
+        if case let .dropNotice(_, _, symbolName, isError) = event?.kind {
+            if isError { return IslandTheme.accentCoral }
+            if symbolName == "checkmark.circle.fill" { return IslandTheme.accentMint }
+            return IslandTheme.accentCoral
         }
         return IslandTheme.accentColor(for: event?.priority ?? .idle)
     }
