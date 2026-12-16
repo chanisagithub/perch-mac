@@ -72,6 +72,8 @@ enum IslandTheme {
 
     static func accentColor(for priority: EventPriority) -> Color {
         switch priority {
+        case .userAction:
+            return accentCoral
         case .agentNeedsInput:
             return accentCoral
         case .deviceOrPower:
@@ -335,12 +337,19 @@ extension View {
 enum IslandMotion {
     static func transitionAnimation(
         for presentation: IslandPresentationState,
+        from previousPresentation: IslandPresentationState? = nil,
         reduceMotion: Bool
     ) -> Animation {
         if reduceMotion {
-            return .easeOut(duration: 0.14)
+            return .easeOut(duration: 0.12)
+        }
+        // Returning from dropMode must settle cleanly within 200 ms.
+        if previousPresentation == .dropMode && presentation != .dropMode {
+            return .easeOut(duration: 0.15)
         }
         switch presentation {
+        case .dropMode:
+            return .spring(response: 0.26, dampingFraction: 0.80, blendDuration: 0.04)
         case .expanded:
             return .spring(response: 0.40, dampingFraction: 0.76, blendDuration: 0.08)
         case .peek:

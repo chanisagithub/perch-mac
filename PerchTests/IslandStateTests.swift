@@ -168,4 +168,75 @@ final class IslandStateTests: XCTestCase {
         XCTAssertEqual(machine.snapshot.presentation, .compact)
         XCTAssertTrue(machine.snapshot.queuedEvents.isEmpty)
     }
+
+    func testDropModeOutranksActiveEventsQueuesAgentInputAndRestoresAfterward() {
+        var machine = IslandStateMachine()
+
+        // Start in compact with Now Playing active.
+        let music = IslandEvent(
+            id: "media.nowPlaying",
+            moduleID: "media",
+            priority: .nowPlaying,
+            kind: .nowPlaying(title: "Track A", artist: "Artist A", isPlaying: true),
+            prefersPeek: false,
+            timestamp: baseDate
+        )
+        machine.publish(music, now: baseDate)
+        XCTAssertEqual(machine.snapshot.presentation, .compact)
+
+        // Entering dropMode outranks everything.
+        let enterDrop = machine.setDropMode(true, now: baseDate.addingTimeInterval(1))
+        XCTAssertTrue(enterDrop.presentationChanged)
+        XCTAssertEqual(machine.snapshot.presentation, .dropMode)
+        XCTAssertTrue(machine.snapshot.isDropModeActive)
+
+        // "Agent needs input" arrives mid-drag: queued, does NOT interrupt dropMode.
+        let agent = IslandEvent(
+            id: "agent.claude",
+            moduleID: "agents",
+            priority: .agentNeedsInput,
+            kind: .agent(sessionCount: 1, needsInputCount: 1, primaryProject: "perch_mac", statusLabel: "Needs input"),
+            prefersPeek: true,
+            peekDuration: 4.0,
+            timestamp: baseDate.addingTimeInterval(2)
+        )
+        let duringDrop = machine.publish(agent, now: baseDate.addingTimeInterval(2))
+        XCTAssertEqual(machine.snapshot.presentation, .dropMode)
+        XCTAssertNil(duringDrop.triggerHaptic)
+        XCTAssertEqual(machine.snapshot.activeEvent?.id, "agent.claude")
+
+        // Exiting dropMode immediately displays the queued agent-needs-input peek.
+        let exitDrop = machine.setDropMode(false, now: baseDate.addingTimeInterval(3))
+        XCTAssertTrue(exitDrop.presentationChanged)
+        XCTAssertEqual(machine.snapshot.presentation, .peek)
+        XCTAssertFalse(machine.snapshot.isDropModeActive)
+        XCTAssertEqual(exitDrop.triggerHaptic, .peek)
+        XCTAssertEqual(machine.snapshot.activeEvent?.id, "agent.claude")
+    }
+
+    func testDropModeRestoresPreviousExpandedOrCompactStateAndRespectsHardSuppressions() {
+        var machine = IslandStateMachine()
+
+        // Pinned expanded -> dropMode -> exit restores expanded.
+        machine.setPinnedExpanded(true, now: baseDate)
+        XCTAssertEqual(machine.snapshot.presentation, .expanded)
+
+        machine.setDropMode(true, now: baseDate.addingTimeInterval(1))
+        XCTAssertEqual(machine.snapshot.presentation, .dropMode)
+
+        machine.setDropMode(false, now: baseDate.addingTimeInterval(2))
+        XCTAssertEqual(machine.snapshot.presentation, .expanded)
+
+        // Screen lock cancels dropMode immediately and hides island.
+        machine.setDropMode(true, now: baseDate.addingTimeInterval(3))
+        XCTAssertEqual(machine.snapshot.presentation, .dropMode)
+
+        machine.addSuppression(.screenLocked, now: baseDate.addingTimeInterval(4))
+        XCTAssertEqual(machine.snapshot.presentation, .hidden)
+        XCTAssertFalse(machine.snapshot.isDropModeActive)
+
+        // Cannot enter dropMode while screen is locked or user-hidden.
+        machine.setDropMode(true, now: baseDate.addingTimeInterval(5))
+        XCTAssertEqual(machine.snapshot.presentation, .hidden)
+    }
 }

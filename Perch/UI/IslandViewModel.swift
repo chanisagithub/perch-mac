@@ -7,6 +7,7 @@ import Observation
 @Observable
 final class IslandViewModel {
     var snapshot: IslandStateSnapshot
+    var previousPresentation: IslandPresentationState = .compact
     var layout: IslandScreenLayout?
     var reduceMotion: Bool
     var reduceTransparency: Bool = false
@@ -26,6 +27,12 @@ final class IslandViewModel {
     var notificationGlow: NotificationGlowViewState?
     var notificationGlowHealth: NotificationGlowHealth = .stopped
     var notificationAppIcons: [String: NSImage] = [:]
+    var dropZoneState = DropZoneViewState()
+    var dropZoneHealth: DropZoneHealth = .stopped
+    var shelfItems: [DropItem] = []
+    var shelfThumbnailRevision: Int = 0
+    /// Explicit user toggle within the current expanded session (`nil` = automatic: show Shelf when idle).
+    var shelfTabOverride: Bool? = nil
 
     var onTogglePin: (@MainActor () -> Void)?
     var onOpenSettings: (@MainActor () -> Void)?
@@ -35,9 +42,30 @@ final class IslandViewModel {
     var onOpenNotificationApp: (@MainActor (String) -> Void)?
     var onDismissNotificationGlow: (@MainActor (String) -> Void)?
     var onClearAllNotificationGlows: (@MainActor () -> Void)?
+    var thumbnailProvider: (@MainActor (DropItem, CGFloat) -> NSImage?)?
+    var onToggleShelfTab: (@MainActor () -> Void)?
+    var onSendAllShelfItems: (@MainActor () -> Void)?
+    var onSendShelfItem: (@MainActor (UUID) -> Void)?
+    var onRemoveShelfItem: (@MainActor (UUID) -> Void)?
+    var onClearShelf: (@MainActor () -> Void)?
+    var onOutgoingShelfDragChanged: (@MainActor (Bool) -> Void)?
+    var onShelfItemStaleDetected: (@MainActor (UUID) -> Void)?
 
     var hasActiveNotificationGlow: Bool {
         notificationGlow?.isEmpty == false
+    }
+
+    /// True strictly when the Shelf list is rendered on screen; drives lazy thumbnail creation & release.
+    var isShelfEffectivelyVisible: Bool {
+        guard snapshot.presentation == .expanded,
+              !snapshot.isSuppressed,
+              !shelfItems.isEmpty else {
+            return false
+        }
+        if let override = shelfTabOverride {
+            return override
+        }
+        return snapshot.activeEvent == nil && agentSessions.isEmpty && !hasActiveNotificationGlow
     }
 
     func notificationAppIcon(forBundleIdentifier bundleID: String) -> NSImage? {

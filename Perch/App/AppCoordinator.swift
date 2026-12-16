@@ -2,68 +2,47 @@ import AppKit
 import OSLog
 import SwiftUI
 
-/// Dedicated `NSWindow` for Settings with reliable close behavior, `⌘W` / `Esc` shortcuts,
-/// and fixed style mask set before `NSHostingController` attaches.
+/// Central owner connecting `ScreenGeometryMonitor`, `IslandStateMachine`, `IslandWindowController`,
+/// `ModuleHost`, `MenuBarController`, and `SettingsWindowController`.
 @MainActor
-final class SettingsWindow: NSWindow {
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.type == .keyDown {
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "w" {
-                performClose(nil)
-                return true
-            }
-            if flags.isEmpty, event.keyCode == 53 { // Escape
-                performClose(nil)
-                return true
-            }
-        }
-        return super.performKeyEquivalent(with: event)
-    }
-}
-
-/// Central owner connecting `ScreenGeometryMonitor`, `IslandStateMachine`, `IslandWindow`,
-/// `HoverTriggerWindow`, `ModuleHost`, `MenuBarController`, and the lazily allocated Settings window.
-@MainActor
-final class AppCoordinator: NSObject, NSWindowDelegate {
+final class AppCoordinator: NSObject {
     private let settings: SettingsStore
     private var stateMachine = IslandStateMachine()
     private let viewModel: IslandViewModel
+    private let windowController = IslandWindowController()
+    private let settingsWindowController = SettingsWindowController()
+    private let glowPreviewController = NotificationGlowPreviewController()
+
     private var moduleHost: ModuleHost!
     private var geometryMonitor: ScreenGeometryMonitor!
-    private var menuBarController: MenuBarController!
-
-    private var islandWindow: IslandWindow?
-    private var hoverTriggerWindow: HoverTriggerWindow?
-    private var containerView: PassthroughContainerView<IslandRootView>?
-    private(set) var settingsWindow: NSWindow?
+    private var menuBarController: MenuBarController?
 
     private var systemReduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     private var systemReduceTransparency: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
     private var lastDisplayPreference: DisplayPreference
     private var lastHideInFullScreenOnNotchless: Bool
-    private var lastWeatherUseCurrentLocation: Bool
-    private var lastWeatherCity: String
-    private var lastBottomCornerRadius: Int
-    private var lastNotificationGlowConfig: NotificationGlowModule.Configuration
+    private var moduleConfigTracker: AppModuleRegistry.ConfigChangeTracker
     private var lastPresentation: IslandPresentationState = .compact
+    private var isOutgoingShelfDragActive: Bool = false
+    private var standaloneAirDropService: AirDropService?
     private var lastPrimaryAgentKind: CodingAgentKind?
     private var lastMediaPlaybackIdentity: String?
     private var agentIconTask: Task<Void, Never>?
     private var hoverWorkItem: DispatchWorkItem?
     private var deadlineWorkItem: DispatchWorkItem?
-    private var previewGlowWorkItem: DispatchWorkItem?
     private var isStarted: Bool = false
+
+    var settingsWindow: NSWindow? {
+        settingsWindowController.window
+    }
 
     override init() {
         let store = SettingsStore()
         self.settings = store
         self.lastDisplayPreference = store.displayPreference
         self.lastHideInFullScreenOnNotchless = store.hideInFullScreenOnNotchless
-        self.lastWeatherUseCurrentLocation = store.weatherUseCurrentLocation
-        self.lastWeatherCity = store.weatherCity
-        self.lastBottomCornerRadius = store.bottomCornerRadius
-        self.lastNotificationGlowConfig = store.notificationGlowConfiguration
+        self.moduleConfigTracker = AppModuleRegistry.ConfigChangeTracker(settings: store)
+
         self.viewModel = IslandViewModel(
             snapshot: IslandStateMachine().snapshot,
             layout: nil,
@@ -106,31 +85,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
             )
         )
 
-        viewModel.onTogglePin = { [weak self] in
-            self?.togglePinnedExpanded()
-        }
-        viewModel.onOpenSettings = { [weak self] in
-            self?.openSettings()
-        }
-        viewModel.onDismissEvent = { [weak self] eventID in
-            self?.applyStateMutation { $0.revoke(eventID: eventID, now: Date()) }
-        }
-        viewModel.onMediaCommand = { [weak self] command in
-            self?.dispatchMediaCommand(command)
-        }
-        viewModel.onDismissAgentSession = { [weak self] sessionID in
-            self?.dismissAgentSession(id: sessionID)
-        }
-        viewModel.onOpenNotificationApp = { [weak self] bundleID in
-            self?.openNotificationApp(bundleID: bundleID)
-        }
-        viewModel.onDismissNotificationGlow = { [weak self] bundleID in
-            self?.dismissNotificationGlow(bundleID: bundleID)
-        }
-        viewModel.onClearAllNotificationGlows = { [weak self] in
-            self?.clearAllNotificationGlows()
-        }
-
+        bindViewModelActions()
         registerModules()
 
         settings.onChange = { [weak self] in
@@ -138,142 +93,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         }
     }
 
-    private func registerModules() {
-        moduleHost.register(ModuleDescriptor(
-            id: NowPlayingModule.moduleID,
-            displayName: "Now Playing",
-            isEnabled: { $0.enableNowPlaying },
-            makeInstance: { [weak self] in
-                NowPlayingModule(
-                    provider: MediaRemoteAdapterProvider(),
-                    peekOnTrackChange: { [weak self] in self?.settings.peekOnTrackChange ?? true },
-                    onViewStateChanged: { [weak self] mediaState in
-                        guard let self else { return }
-                        self.viewModel.nowPlaying = mediaState
-                        self.moduleHost
-                            .runningModule(id: LyricsModule.moduleID, as: LyricsModule.self)?
-                            .handleNowPlayingChanged(mediaState)
-                        let playbackIdentity = mediaState.map { "\($0.track.bundleIdentifier)|\($0.track.isPlaying)" }
-                        if playbackIdentity != self.lastMediaPlaybackIdentity {
-                            self.lastMediaPlaybackIdentity = playbackIdentity
-                            self.geometryMonitor.notifyMediaActivityChanged()
-                        }
-                    },
-                    onHealthChanged: { [weak self] health in
-                        self?.viewModel.mediaProviderHealth = health
-                    }
-                )
-            }
-        ))
-
-        moduleHost.register(ModuleDescriptor(
-            id: CodingAgentsModule.moduleID,
-            displayName: "Coding Agents",
-            isEnabled: { $0.enableCodingAgents },
-            makeInstance: { [weak self] in
-                CodingAgentsModule(
-                    server: AgentHookServer(),
-                    onSessionsChanged: { [weak self] sessions in
-                        self?.viewModel.agentSessions = sessions
-                        self?.syncPrimaryAgentAppIcon(sessions.first?.agent)
-                    },
-                    onHealthChanged: { [weak self] health in
-                        self?.viewModel.agentListenerHealth = health
-                    }
-                )
-            }
-        ))
-
-        moduleHost.register(ModuleDescriptor(
-            id: PowerDevicesModule.moduleID,
-            displayName: "Power & Devices",
-            isEnabled: { $0.enablePowerAndDevices },
-            makeInstance: { [weak self] in
-                PowerDevicesModule(
-                    shouldShowVolumePeek: { [weak self] in self?.settings.showVolumePeek ?? true },
-                    onBatteryChanged: { [weak self] battery in
-                        self?.viewModel.battery = battery
-                    },
-                    onVolumeChanged: { [weak self] volume in
-                        self?.viewModel.volume = volume
-                    }
-                )
-            }
-        ))
-
-        moduleHost.register(ModuleDescriptor(
-            id: LyricsModule.moduleID,
-            displayName: "Synced Lyrics",
-            isEnabled: { $0.enableLyrics },
-            makeInstance: { [weak self] in
-                LyricsModule(
-                    onActiveLyricChanged: { [weak self] lyric in
-                        self?.viewModel.activeLyric = lyric
-                    }
-                )
-            }
-        ))
-
-        moduleHost.register(ModuleDescriptor(
-            id: WeatherModule.moduleID,
-            displayName: "Weather",
-            isEnabled: { $0.enableWeather },
-            makeInstance: { [weak self] in
-                let store = self?.settings ?? SettingsStore()
-                return WeatherModule(
-                    settings: store,
-                    onStatusChanged: { [weak self] status in
-                        self?.viewModel.weatherStatus = status
-                    }
-                )
-            }
-        ))
-
-        moduleHost.register(ModuleDescriptor(
-            id: RoundedCornersModule.moduleID,
-            displayName: "Rounded Bottom Corners",
-            isEnabled: { $0.enableRoundedBottomCorners },
-            makeInstance: { [weak self] in
-                RoundedCornersModule(
-                    radiusProvider: { [weak self] in CGFloat(self?.settings.bottomCornerRadius ?? 12) }
-                )
-            }
-        ))
-
-        moduleHost.register(ModuleDescriptor(
-            id: NotificationGlowModule.moduleID,
-            displayName: "Notification Glow",
-            isEnabled: { $0.enableNotificationGlow },
-            makeInstance: { [weak self] in
-                NotificationGlowModule(
-                    configurationProvider: { [weak self] in
-                        self?.settings.notificationGlowConfiguration ?? NotificationGlowModule.Configuration(
-                            scope: .selectedApps,
-                            watchedApps: [],
-                            style: .pulse,
-                            intensity: .balanced,
-                            pulseDuration: 5.0,
-                            keepUntilOpened: true,
-                            enableHaptic: false
-                        )
-                    },
-                    onViewStateChanged: { [weak self] glowState in
-                        self?.cancelPreviewGlowWork()
-                        self?.viewModel.notificationGlow = glowState
-                    },
-                    onHealthChanged: { [weak self] health in
-                        self?.viewModel.notificationGlowHealth = health
-                    },
-                    onAppIconResolved: { [weak self] bundleID, image in
-                        self?.viewModel.setNotificationAppIcon(image, forBundleIdentifier: bundleID)
-                    },
-                    onTriggerHaptic: { [weak self] in
-                        self?.performHaptic(.peek)
-                    }
-                )
-            }
-        ))
-    }
+    // MARK: - Lifecycle
 
     func start() {
         guard !isStarted else { return }
@@ -289,6 +109,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
                 hasActiveNotificationGlow: { [weak self] in self?.viewModel.hasActiveNotificationGlow ?? false },
                 onToggleExpand: { [weak self] in self?.togglePinnedExpanded() },
                 onToggleHidden: { [weak self] in self?.toggleUserHidden() },
+                onSendViaAirDrop: { [weak self] in self?.openAirDropFilePicker() },
                 onPreviewPeek: { [weak self] in self?.triggerPreviewPeek() },
                 onPreviewNotificationGlow: { [weak self] in self?.triggerPreviewNotificationGlow() },
                 onClearNotificationGlow: { [weak self] in self?.clearAllNotificationGlows() },
@@ -311,155 +132,180 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
 
         cancelHoverWork()
         cancelDeadlineWork()
-        cancelPreviewGlowWork()
+        glowPreviewController.cancel()
         agentIconTask?.cancel()
         agentIconTask = nil
+
         moduleHost.stopAll()
+        standaloneAirDropService?.cancelPending()
+        standaloneAirDropService = nil
         geometryMonitor.stop()
 
-        settingsWindow?.delegate = nil
-        settingsWindow?.close()
-        settingsWindow = nil
-
-        hoverTriggerWindow?.orderOut(nil)
-        hoverTriggerWindow = nil
-
-        islandWindow?.orderOut(nil)
-        islandWindow = nil
-        containerView = nil
+        settingsWindowController.close()
+        windowController.teardown()
 
         menuBarController?.teardown()
         menuBarController = nil
     }
 
-    // MARK: - Window & Layout
+    // MARK: - Registration & ViewModel Binding
 
-    private func ensureWindows(for layout: IslandScreenLayout) {
-        let allowInFullScreen = !settings.hideInFullScreenOnNotchless
-
-        if let islandWindow {
-            islandWindow.setAllowedInFullScreen(allowInFullScreen)
-            islandWindow.applyScreenFrame(layout.windowFrame)
-        } else {
-            let panel = IslandWindow(contentRect: layout.windowFrame, allowInFullScreen: allowInFullScreen)
-            let rootView = IslandRootView(model: viewModel)
-            let container = PassthroughContainerView(
-                rootView: rootView,
-                frame: NSRect(origin: .zero, size: layout.windowFrame.size)
+    private func registerModules() {
+        AppModuleRegistry.registerAll(
+            in: moduleHost,
+            settings: settings,
+            viewModel: viewModel,
+            hooks: AppModuleRegistry.Hooks(
+                onMediaPlaybackIdentityChanged: { [weak self] identity in
+                    guard let self, identity != self.lastMediaPlaybackIdentity else { return }
+                    self.lastMediaPlaybackIdentity = identity
+                    self.geometryMonitor.notifyMediaActivityChanged()
+                },
+                onPrimaryAgentChanged: { [weak self] agent in
+                    self?.syncPrimaryAgentAppIcon(agent)
+                },
+                onNotificationGlowUpdated: { [weak self] glowState in
+                    self?.glowPreviewController.cancel()
+                    self?.viewModel.notificationGlow = glowState
+                },
+                onDropModeChanged: { [weak self] active in
+                    self?.handleDropModeChanged(active)
+                },
+                onShelfItemsUpdated: { [weak self] items, revision in
+                    guard let self else { return }
+                    self.viewModel.shelfItems = items
+                    self.viewModel.shelfThumbnailRevision = revision
+                    if items.isEmpty {
+                        self.viewModel.shelfTabOverride = nil
+                    }
+                    self.syncModuleVisibility()
+                },
+                onTriggerHaptic: { [weak self] kind in
+                    self?.performHaptic(kind)
+                }
             )
-            container.onHoverChanged = { [weak self] hovering in
-                self?.handleExpandedHoverSignal(hovering)
-            }
-
-            panel.contentView = container
-            panel.orderFrontRegardless()
-
-            self.islandWindow = panel
-            self.containerView = container
-        }
-
-        if let hoverTriggerWindow {
-            hoverTriggerWindow.setAllowedInFullScreen(allowInFullScreen)
-        } else {
-            let trigger = HoverTriggerWindow(contentRect: layout.hoverTriggerFrame, allowInFullScreen: allowInFullScreen)
-            trigger.onHoverChanged = { [weak self] hovering in
-                self?.handleCompactHoverSignal(hovering)
-            }
-            self.hoverTriggerWindow = trigger
-        }
+        )
     }
+
+    private func bindViewModelActions() {
+        viewModel.onTogglePin = { [weak self] in self?.togglePinnedExpanded() }
+        viewModel.onOpenSettings = { [weak self] in self?.openSettings() }
+        viewModel.onDismissEvent = { [weak self] id in
+            self?.applyStateMutation { $0.revoke(eventID: id, now: Date()) }
+        }
+        AppModuleRegistry.bindModuleActions(
+            viewModel: viewModel,
+            moduleHost: moduleHost,
+            onClearAllNotificationGlows: { [weak self] in self?.clearAllNotificationGlows() },
+            onToggleShelfTab: { [weak self] in self?.toggleShelfTab() },
+            onOutgoingShelfDragChanged: { [weak self] active in self?.handleOutgoingShelfDragChanged(active) }
+        )
+    }
+
+    // MARK: - Window & Layout
 
     private func handleLayoutChanged(_ layout: IslandScreenLayout?) {
         viewModel.layout = layout
+        moduleHost
+            .runningModule(id: DropZoneModule.moduleID, as: DropZoneModule.self)?
+            .handleLayoutChanged(layout)
 
         guard let layout else {
             applyStateMutation { $0.addSuppression(.noScreen, now: Date()) }
-            islandWindow?.orderOut(nil)
-            hoverTriggerWindow?.updateTrigger(frame: .zero, active: false)
+            windowController.hideForMissingScreen()
             return
         }
 
-        ensureWindows(for: layout)
+        windowController.ensureWindows(
+            for: layout,
+            viewModel: viewModel,
+            allowInFullScreen: !settings.hideInFullScreenOnNotchless,
+            callbacks: IslandWindowController.Callbacks(
+                onCompactHoverChanged: { [weak self] hovering in
+                    self?.handleCompactHoverSignal(hovering)
+                },
+                onExpandedHoverChanged: { [weak self] hovering in
+                    self?.handleExpandedHoverSignal(hovering)
+                },
+                dropDestination: DropDestinationView.Callbacks(
+                    onDragEntered: { [weak self] target in
+                        self?.moduleHost.runningModule(id: DropZoneModule.moduleID, as: DropZoneModule.self)?.handleWindowDragEntered(target: target)
+                    },
+                    onDragUpdated: { [weak self] target in
+                        self?.moduleHost.runningModule(id: DropZoneModule.moduleID, as: DropZoneModule.self)?.handleWindowDragUpdated(target: target)
+                    },
+                    onDragExited: { [weak self] in
+                        self?.moduleHost.runningModule(id: DropZoneModule.moduleID, as: DropZoneModule.self)?.handleWindowDragExited()
+                    },
+                    onDragEnded: { [weak self] in
+                        self?.moduleHost.runningModule(id: DropZoneModule.moduleID, as: DropZoneModule.self)?.handleWindowDragEnded()
+                    },
+                    onPerformDrop: { [weak self] pasteboard, target in
+                        self?.moduleHost.runningModule(id: DropZoneModule.moduleID, as: DropZoneModule.self)?.handlePerformDrop(pasteboard: pasteboard, target: target) ?? false
+                    }
+                )
+            )
+        )
         applyStateMutation { $0.removeSuppression(.noScreen, now: Date()) }
         syncWindowVisibilityAndTracking()
     }
 
     private func syncWindowVisibilityAndTracking() {
-        guard let layout = viewModel.layout,
-              let islandWindow,
-              let containerView,
-              let hoverTriggerWindow else { return }
-
-        let snapshot = stateMachine.snapshot
-
-        switch snapshot.presentation {
-        case .hidden:
-            containerView.updateInteractiveArea(interactiveRect: .zero, trackingRect: .zero, isSuppressed: true)
-            if islandWindow.isVisible {
-                islandWindow.orderOut(nil)
-            }
-            hoverTriggerWindow.updateTrigger(frame: layout.hoverTriggerFrame, active: false)
-
-        case .compact, .peek:
-            // Keep IslandWindow completely click-through while collapsed or peeking so every
-            // menu bar item and app window outside the physical notch / pill stays clickable.
-            containerView.updateInteractiveArea(interactiveRect: .zero, trackingRect: .zero, isSuppressed: true)
-            if !islandWindow.isVisible {
-                islandWindow.orderFrontRegardless()
-            }
-            hoverTriggerWindow.updateTrigger(frame: layout.hoverTriggerFrame, active: true)
-
-        case .expanded:
-            hoverTriggerWindow.updateTrigger(frame: layout.hoverTriggerFrame, active: false)
-            if !islandWindow.isVisible {
-                islandWindow.orderFrontRegardless()
-            }
-            let islandRect = layout.islandRectInWindow(
-                for: .expanded,
-                hasActiveEvent: snapshot.activeEvent != nil
-            )
-            let trackingRect = CGRect(
-                x: islandRect.minX - 10,
-                y: islandRect.minY - 10,
-                width: islandRect.width + 20,
-                height: islandRect.height + 10
-            )
-            containerView.updateInteractiveArea(
-                interactiveRect: islandRect,
-                trackingRect: trackingRect,
-                isSuppressed: false
-            )
-        }
+        windowController.sync(
+            layout: viewModel.layout,
+            snapshot: stateMachine.snapshot,
+            defaultAllowInFullScreen: !settings.hideInFullScreenOnNotchless
+        )
     }
 
-    // MARK: - Hover & State Transitions
+    // MARK: - State Machine & Hover Transitions
 
     private func handleCompactHoverSignal(_ hovering: Bool) {
         cancelHoverWork()
+        guard hovering,
+              stateMachine.presentation != .expanded,
+              stateMachine.presentation != .dropMode,
+              !isOutgoingShelfDragActive else { return }
 
-        guard hovering, stateMachine.presentation != .expanded else { return }
-        let delay = settings.hoverDelay
         let work = DispatchWorkItem { [weak self] in
             self?.applyStateMutation { $0.setHovering(true, now: Date()) }
         }
         hoverWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + settings.hoverDelay, execute: work)
     }
 
     private func handleExpandedHoverSignal(_ hovering: Bool) {
         cancelHoverWork()
+        if hovering { return }
+        guard stateMachine.presentation == .expanded, !isOutgoingShelfDragActive else { return }
 
-        if hovering {
-            // Cursor re-entered the expanded card before grace delay elapsed; keep open.
-            return
-        }
-
-        guard stateMachine.presentation == .expanded else { return }
         let work = DispatchWorkItem { [weak self] in
             self?.applyStateMutation { $0.setHovering(false, now: Date()) }
         }
         hoverWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.14, execute: work)
+    }
+
+    private func handleDropModeChanged(_ active: Bool) {
+        if active { cancelHoverWork() }
+        applyStateMutation { $0.setDropMode(active, now: Date()) }
+    }
+
+    private func handleOutgoingShelfDragChanged(_ active: Bool) {
+        isOutgoingShelfDragActive = active
+        moduleHost
+            .runningModule(id: DropZoneModule.moduleID, as: DropZoneModule.self)?
+            .setOutgoingShelfDragActive(active)
+
+        if !active, stateMachine.presentation == .expanded, !stateMachine.isPinnedExpanded,
+           let layout = viewModel.layout {
+            let expandedScreenRect = layout
+                .islandRectInWindow(for: .expanded, hasActiveEvent: stateMachine.snapshot.activeEvent != nil)
+                .offsetBy(dx: layout.windowFrame.minX, dy: layout.windowFrame.minY)
+            if !expandedScreenRect.insetBy(dx: -10, dy: -10).contains(NSEvent.mouseLocation) {
+                applyStateMutation { $0.setHovering(false, now: Date()) }
+            }
+        }
     }
 
     private func handleSuppression(reason: IslandSuppressionReason, active: Bool) {
@@ -491,12 +337,17 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         lastPresentation = snapshot.presentation
 
         if effect.presentationChanged || effect.activeEventChanged {
+            viewModel.previousPresentation = previousPresentation
             let animation = IslandMotion.transitionAnimation(
                 for: snapshot.presentation,
+                from: previousPresentation,
                 reduceMotion: viewModel.reduceMotion
             )
             withAnimation(animation) {
                 viewModel.snapshot = snapshot
+            }
+            if snapshot.presentation != .expanded {
+                viewModel.shelfTabOverride = nil
             }
             syncWindowVisibilityAndTracking()
         } else {
@@ -514,165 +365,24 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         if let haptic = effect.triggerHaptic {
             performHaptic(haptic)
         }
-
         scheduleNextDeadline(effect.nextDeadline, now: now)
     }
 
     private func syncModuleVisibility() {
-        let snapshot = stateMachine.snapshot
-        let progressVisible = (snapshot.presentation == .expanded)
-            && !snapshot.isSuppressed
-            && (snapshot.activeEvent?.id == NowPlayingModule.eventID)
-
-        moduleHost
-            .runningModule(id: NowPlayingModule.moduleID, as: NowPlayingModule.self)?
-            .setProgressVisible(progressVisible)
-
-        let hideCorners = snapshot.suppressionReasons.contains(.systemAsleep)
-            || snapshot.suppressionReasons.contains(.screenLocked)
-        moduleHost
-            .runningModule(id: RoundedCornersModule.moduleID, as: RoundedCornersModule.self)?
-            .setSuppressed(hideCorners)
-        moduleHost
-            .runningModule(id: NotificationGlowModule.moduleID, as: NotificationGlowModule.self)?
-            .setSuppressed(hideCorners)
-    }
-
-    private func dispatchMediaCommand(_ command: MediaCommand) {
-        moduleHost
-            .runningModule(id: NowPlayingModule.moduleID, as: NowPlayingModule.self)?
-            .send(command)
-    }
-
-    private func dismissAgentSession(id: String) {
-        moduleHost
-            .runningModule(id: CodingAgentsModule.moduleID, as: CodingAgentsModule.self)?
-            .dismissSession(id: id)
-    }
-
-    private func openNotificationApp(bundleID: String) {
-        if let module = moduleHost.runningModule(id: NotificationGlowModule.moduleID, as: NotificationGlowModule.self) {
-            module.openApp(bundleIdentifier: bundleID)
-            return
-        }
-        clearAllNotificationGlows()
-    }
-
-    private func dismissNotificationGlow(bundleID: String) {
-        if let module = moduleHost.runningModule(id: NotificationGlowModule.moduleID, as: NotificationGlowModule.self) {
-            module.dismissApp(bundleIdentifier: bundleID)
-            return
-        }
-        clearAllNotificationGlows()
-    }
-
-    private func clearAllNotificationGlows() {
-        cancelPreviewGlowWork()
-        if let module = moduleHost.runningModule(id: NotificationGlowModule.moduleID, as: NotificationGlowModule.self) {
-            module.dismissAll()
-        } else {
-            viewModel.notificationGlow = nil
-        }
-    }
-
-    private func recheckNotificationGlowPermission() {
-        moduleHost
-            .runningModule(id: NotificationGlowModule.moduleID, as: NotificationGlowModule.self)?
-            .recheckPermission()
-    }
-
-    private func triggerPreviewNotificationGlow(
-        bundleIdentifier: String? = nil,
-        appName: String? = nil,
-        customColor: GlowRGBColor? = nil
-    ) {
-        let fallbackRule = settings.watchedNotificationApps.first(where: \.isEnabled)
-            ?? settings.watchedNotificationApps.first
-        let targetBundleID = bundleIdentifier ?? fallbackRule?.bundleIdentifier ?? "com.apple.MobileSMS"
-        let targetAppName = appName ?? fallbackRule?.displayName ?? "Messages"
-        let targetCustomColor = customColor ?? fallbackRule?.customColor
-
-        if let module = moduleHost.runningModule(id: NotificationGlowModule.moduleID, as: NotificationGlowModule.self) {
-            module.triggerPreview(
-                bundleIdentifier: targetBundleID,
-                appName: targetAppName,
-                customColor: targetCustomColor
-            )
-            return
-        }
-
-        // Allow instant visual preview even while Notification Glow module is turned off.
-        let duration = TimeInterval(settings.notificationGlowDurationSeconds)
-        let style = settings.notificationGlowStyle
-        let intensity = settings.notificationGlowIntensity
-
-        Task { [weak self] in
-            let resolvedColor: GlowRGBColor
-            if let targetCustomColor {
-                resolvedColor = targetCustomColor
-            } else {
-                let rgb = await AppIconResolver.shared.glowColor(forBundleIdentifier: targetBundleID)
-                resolvedColor = GlowRGBColor(rgb: rgb)
-            }
-            let cgIcon = await AppIconResolver.shared.icon(forBundleIdentifier: targetBundleID)
-
-            await MainActor.run {
-                guard let self else { return }
-                if let cgIcon {
-                    let nsImage = NSImage(cgImage: cgIcon, size: NSSize(width: cgIcon.width, height: cgIcon.height))
-                    self.viewModel.setNotificationAppIcon(nsImage, forBundleIdentifier: targetBundleID)
-                }
-
-                let now = Date()
-                let endsAt = now.addingTimeInterval(duration)
-                let previewItem = ActiveNotificationGlow(
-                    bundleIdentifier: targetBundleID,
-                    appName: targetAppName,
-                    color: resolvedColor,
-                    count: 1,
-                    receivedAt: now,
-                    pulseEndsAt: endsAt,
-                    expiresAt: endsAt,
-                    isPreview: true
-                )
-                self.viewModel.notificationGlow = NotificationGlowViewState(
-                    activeItems: [previewItem],
-                    phase: .pulsing,
-                    style: style,
-                    intensity: intensity,
-                    pulseToken: UUID()
-                )
-
-                self.cancelPreviewGlowWork()
-                let work = DispatchWorkItem { [weak self] in
-                    guard let self else { return }
-                    if self.viewModel.notificationGlow?.primary?.isPreview == true {
-                        self.viewModel.notificationGlow = nil
-                    }
-                    self.previewGlowWorkItem = nil
-                }
-                self.previewGlowWorkItem = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
-            }
-        }
-    }
-
-    private func cancelPreviewGlowWork() {
-        previewGlowWorkItem?.cancel()
-        previewGlowWorkItem = nil
-    }
-
-    private func runMediaSelfTest() async -> Bool {
-        if let active = moduleHost.runningModule(id: NowPlayingModule.moduleID, as: NowPlayingModule.self) {
-            return await active.runSelfTest()
-        }
-        let ephemeral = MediaRemoteAdapterProvider()
-        return await ephemeral.runSelfTest()
+        AppModuleRegistry.syncVisibility(
+            moduleHost: moduleHost,
+            snapshot: stateMachine.snapshot,
+            viewModel: viewModel
+        )
     }
 
     private func performHaptic(_ kind: IslandTransitionEffect.HapticKind) {
         guard settings.enableHaptics else { return }
-        let pattern: NSHapticFeedbackManager.FeedbackPattern = (kind == .expand) ? .levelChange : .generic
+        let pattern: NSHapticFeedbackManager.FeedbackPattern = switch kind {
+        case .expand: .levelChange
+        case .peek: .generic
+        case .targetHover: .alignment
+        }
         NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
     }
 
@@ -711,6 +421,72 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         handleSuppression(reason: .userHidden, active: !currentlyHidden)
     }
 
+    private func toggleShelfTab() {
+        guard !viewModel.shelfItems.isEmpty else {
+            viewModel.shelfTabOverride = nil
+            syncModuleVisibility()
+            return
+        }
+        viewModel.shelfTabOverride = !viewModel.isShelfEffectivelyVisible
+        syncModuleVisibility()
+    }
+
+    private func openAirDropFilePicker() {
+        if let module = moduleHost.runningModule(id: DropZoneModule.moduleID, as: DropZoneModule.self) {
+            module.openFilePickerAndSendViaAirDrop()
+            return
+        }
+
+        let tempStorage = DropTempStorage()
+        switch AirDropFilePicker.present(tempStorage: tempStorage, shelfExpiryInterval: settings.shelfExpiryInterval) {
+        case .cancelled:
+            return
+        case let .failed(event):
+            applyStateMutation { $0.publish(event, now: Date()) }
+        case let .selected(selection):
+            let service = standaloneAirDropService ?? AirDropService(tempStorage: tempStorage)
+            standaloneAirDropService = service
+            let sourceFrame = viewModel.layout.map { DropZoneGeometry.targetScreenFrame(for: .airDrop, in: $0) } ?? .zero
+            let anchorFrame = viewModel.layout.map { DropZoneGeometry.airDropAnchorFrame(for: $0) }
+            service.send(
+                items: selection.items,
+                sourceFrame: sourceFrame,
+                anchorFrame: anchorFrame,
+                previousFrontmostApp: selection.previousFrontmostApp
+            ) { [weak self] outcome in
+                guard let self else { return }
+                self.standaloneAirDropService = nil
+                if let event = AirDropFilePicker.feedbackEvent(for: outcome) {
+                    self.applyStateMutation { $0.publish(event, now: Date()) }
+                }
+            }
+        }
+    }
+
+    private func clearAllNotificationGlows() {
+        glowPreviewController.cancel()
+        if let module = moduleHost.runningModule(id: NotificationGlowModule.moduleID, as: NotificationGlowModule.self) {
+            module.dismissAll()
+        } else {
+            viewModel.notificationGlow = nil
+        }
+    }
+
+    private func triggerPreviewNotificationGlow(
+        bundleIdentifier: String? = nil,
+        appName: String? = nil,
+        customColor: GlowRGBColor? = nil
+    ) {
+        glowPreviewController.triggerPreview(
+            settings: settings,
+            viewModel: viewModel,
+            runningModule: moduleHost.runningModule(id: NotificationGlowModule.moduleID, as: NotificationGlowModule.self),
+            bundleIdentifier: bundleIdentifier,
+            appName: appName,
+            customColor: customColor
+        )
+    }
+
     private func triggerPreviewPeek() {
         let now = Date()
         let event = IslandEvent(
@@ -730,6 +506,13 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         applyStateMutation { $0.publish(event, now: now) }
     }
 
+    private func runMediaSelfTest() async -> Bool {
+        if let active = moduleHost.runningModule(id: NowPlayingModule.moduleID, as: NowPlayingModule.self) {
+            return await active.runSelfTest()
+        }
+        return await MediaRemoteAdapterProvider().runSelfTest()
+    }
+
     private func toggleLaunchAtLoginFromMenu() {
         let target = !LaunchAtLogin.snapshot().isEnabled
         do {
@@ -747,52 +530,21 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         viewModel.enableLiquidGlass = settings.enableLiquidGlass
         syncReduceMotion()
 
-        let displaySettingsChanged =
+        let displayChanged =
             settings.displayPreference != lastDisplayPreference ||
             settings.hideInFullScreenOnNotchless != lastHideInFullScreenOnNotchless
-
-        if displaySettingsChanged {
+        if displayChanged {
             lastDisplayPreference = settings.displayPreference
             lastHideInFullScreenOnNotchless = settings.hideInFullScreenOnNotchless
-            let allowInFullScreen = !settings.hideInFullScreenOnNotchless
-            islandWindow?.setAllowedInFullScreen(allowInFullScreen)
-            hoverTriggerWindow?.setAllowedInFullScreen(allowInFullScreen)
+            windowController.setAllowedInFullScreen(!settings.hideInFullScreenOnNotchless)
             geometryMonitor.refreshDisplayState(reason: "settingsChanged")
         }
 
-        let weatherConfigChanged =
-            settings.weatherUseCurrentLocation != lastWeatherUseCurrentLocation ||
-            settings.weatherCity != lastWeatherCity
-        if weatherConfigChanged {
-            lastWeatherUseCurrentLocation = settings.weatherUseCurrentLocation
-            lastWeatherCity = settings.weatherCity
-        }
-
-        let cornerRadiusChanged = settings.bottomCornerRadius != lastBottomCornerRadius
-        if cornerRadiusChanged {
-            lastBottomCornerRadius = settings.bottomCornerRadius
-        }
-
-        let currentGlowConfig = settings.notificationGlowConfiguration
-        let notificationGlowConfigChanged = currentGlowConfig != lastNotificationGlowConfig
-        if notificationGlowConfigChanged {
-            lastNotificationGlowConfig = currentGlowConfig
-        }
-
-        moduleHost.reconcile(with: settings)
-
-        if let lyrics = moduleHost.runningModule(id: LyricsModule.moduleID, as: LyricsModule.self) {
-            lyrics.handleNowPlayingChanged(viewModel.nowPlaying)
-        }
-        if weatherConfigChanged {
-            moduleHost.runningModule(id: WeatherModule.moduleID, as: WeatherModule.self)?.handleConfigurationChanged()
-        }
-        if cornerRadiusChanged {
-            moduleHost.runningModule(id: RoundedCornersModule.moduleID, as: RoundedCornersModule.self)?.rebuildCorners()
-        }
-        if notificationGlowConfigChanged {
-            moduleHost.runningModule(id: NotificationGlowModule.moduleID, as: NotificationGlowModule.self)?.handleConfigurationChanged()
-        }
+        moduleConfigTracker.reconcileModules(
+            in: moduleHost,
+            settings: settings,
+            nowPlaying: viewModel.nowPlaying
+        )
 
         syncModuleVisibility()
     }
@@ -818,13 +570,8 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 guard let self, self.lastPrimaryAgentKind == agent else { return }
-                if let cgIcon {
-                    self.viewModel.activeAgentAppIcon = NSImage(
-                        cgImage: cgIcon,
-                        size: NSSize(width: cgIcon.width, height: cgIcon.height)
-                    )
-                } else {
-                    self.viewModel.activeAgentAppIcon = nil
+                self.viewModel.activeAgentAppIcon = cgIcon.map {
+                    NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height))
                 }
             }
         }
@@ -839,100 +586,38 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
     }
 
     func openSettings() {
-        // Collapse an unpinned hover expansion so IslandWindow never competes with Settings.
         if stateMachine.presentation == .expanded, !stateMachine.isPinnedExpanded {
             cancelHoverWork()
             applyStateMutation { $0.setHovering(false, now: Date()) }
         }
 
-        if let existing = settingsWindow {
-            bringSettingsWindowToFront(existing)
-            return
-        }
-
-        let content = SettingsView(
+        settingsWindowController.open(
             settings: settings,
             viewModel: viewModel,
-            initialLaunchAtLogin: LaunchAtLogin.snapshot(),
-            systemHapticsDisabled: TrackpadHapticsStatus.isSystemHapticsDisabled(),
-            onToggleLaunchAtLogin: { enabled in
-                try LaunchAtLogin.setEnabled(enabled)
-            },
-            onPreviewPeek: { [weak self] in
-                self?.triggerPreviewPeek()
-            },
-            onPreviewNotificationGlow: { [weak self] bundleID, appName, customColor in
-                self?.triggerPreviewNotificationGlow(
-                    bundleIdentifier: bundleID,
-                    appName: appName,
-                    customColor: customColor
-                )
-            },
-            onClearNotificationGlow: { [weak self] in
-                self?.clearAllNotificationGlows()
-            },
-            onRecheckNotificationPermission: { [weak self] in
-                self?.recheckNotificationGlowPermission()
-            },
-            onRunMediaSelfTest: { [weak self] in
-                await self?.runMediaSelfTest() ?? false
-            }
+            callbacks: SettingsWindowController.Callbacks(
+                onToggleLaunchAtLogin: { enabled in
+                    try LaunchAtLogin.setEnabled(enabled)
+                },
+                onPreviewPeek: { [weak self] in self?.triggerPreviewPeek() },
+                onPreviewNotificationGlow: { [weak self] bundleID, appName, customColor in
+                    self?.triggerPreviewNotificationGlow(
+                        bundleIdentifier: bundleID,
+                        appName: appName,
+                        customColor: customColor
+                    )
+                },
+                onClearNotificationGlow: { [weak self] in self?.clearAllNotificationGlows() },
+                onRecheckNotificationPermission: { [weak self] in
+                    self?.moduleHost.runningModule(id: NotificationGlowModule.moduleID, as: NotificationGlowModule.self)?.recheckPermission()
+                },
+                onSendViaAirDrop: { [weak self] in self?.openAirDropFilePicker() },
+                onClearShelf: { [weak self] in
+                    self?.moduleHost.runningModule(id: DropZoneModule.moduleID, as: DropZoneModule.self)?.clearShelf()
+                },
+                onRunMediaSelfTest: { [weak self] in
+                    await self?.runMediaSelfTest() ?? false
+                }
+            )
         )
-
-        let contentSize = NSSize(width: 500, height: 600)
-        let hostingView = NSHostingView(rootView: content)
-        hostingView.frame = NSRect(origin: .zero, size: contentSize)
-        hostingView.autoresizingMask = [.width, .height]
-
-        let window = SettingsWindow(
-            contentRect: NSRect(origin: .zero, size: contentSize),
-            styleMask: [.titled, .closable, .miniaturizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = "Perch Settings"
-        window.titlebarAppearsTransparent = true
-        window.contentView = hostingView
-        window.setContentSize(contentSize)
-        window.contentMinSize = contentSize
-        window.contentMaxSize = contentSize
-        window.isReleasedWhenClosed = false
-        window.collectionBehavior = [.moveToActiveSpace]
-        window.center()
-        window.delegate = self
-
-        self.settingsWindow = window
-        bringSettingsWindowToFront(window)
-    }
-
-    private func bringSettingsWindowToFront(_ window: NSWindow) {
-        NSRunningApplication.current.activate(options: [.activateAllWindows])
-        NSApp.activate()
-        window.orderFrontRegardless()
-        window.makeKeyAndOrderFront(nil)
-    }
-
-    func windowShouldClose(_ sender: NSWindow) -> Bool {
-        true
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        if let closed = notification.object as? NSWindow, closed === settingsWindow {
-            // Release Settings UI immediately when dismissed to keep idle memory footprint low.
-            closed.delegate = nil
-            settingsWindow = nil
-        }
-    }
-}
-
-private enum TrackpadHapticsStatus {
-    /// One-shot check of macOS trackpad preferences when Settings opens (zero polling).
-    static func isSystemHapticsDisabled() -> Bool {
-        guard let trackpadPrefs = UserDefaults(suiteName: "com.apple.AppleMultitouchTrackpad") else {
-            return false
-        }
-        let forceSuppressed = trackpadPrefs.object(forKey: "ForceSuppressed") as? Int == 1
-        let actuateDetents = trackpadPrefs.object(forKey: "ActuateDetents") as? Int == 0
-        return forceSuppressed || actuateDetents
     }
 }

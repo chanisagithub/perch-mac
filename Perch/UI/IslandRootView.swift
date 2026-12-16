@@ -105,55 +105,43 @@ struct IslandRootView: View {
                 )
                 .transition(morphTransition)
             case .expanded:
-                ExpandedContentView(
+                ExpandedContentView(layout: layout, model: model)
+                    .transition(morphTransition)
+            case .dropMode:
+                DropModeContentView(
                     layout: layout,
-                    snapshot: model.snapshot,
-                    nowPlaying: model.nowPlaying,
-                    agentSessions: model.agentSessions,
-                    battery: model.battery,
-                    volume: model.volume,
-                    activeLyric: model.activeLyric,
-                    weatherStatus: model.weatherStatus,
-                    temperatureUnit: model.temperatureUnit,
-                    notificationGlow: model.notificationGlow,
-                    notificationAppIcons: model.notificationAppIcons,
-                    appPalette: model.activeAppPalette,
-                    matchActiveAppAppearance: model.matchActiveAppAppearance,
+                    hoveredTarget: model.dropZoneState.hoveredTarget,
+                    shelfItemCount: model.shelfItems.count,
                     usesLiquidGlass: model.usesLiquidGlass,
-                    reduceMotion: model.reduceMotion,
-                    activeAgentAppIcon: model.activeAgentAppIcon,
-                    onTogglePin: { model.onTogglePin?() },
-                    onOpenSettings: { model.onOpenSettings?() },
-                    onDismissEvent: { id in model.onDismissEvent?(id) },
-                    onMediaCommand: { command in model.onMediaCommand?(command) },
-                    onDismissAgentSession: { id in model.onDismissAgentSession?(id) },
-                    onOpenNotificationApp: { bundleID in model.onOpenNotificationApp?(bundleID) },
-                    onDismissNotificationGlow: { bundleID in model.onDismissNotificationGlow?(bundleID) },
-                    onClearAllNotificationGlows: { model.onClearAllNotificationGlows?() }
+                    reduceMotion: model.reduceMotion
                 )
                 .transition(morphTransition)
             }
         }
 
         let usesGlass = model.usesLiquidGlass
+        let isLargeShell = (presentation == .expanded || presentation == .dropMode)
+        let dropHoverAccent: Color? = (presentation == .dropMode && model.dropZoneState.hoveredTarget != nil)
+            ? IslandTheme.accentCoral
+            : nil
         let notificationAccent: Color? = model.notificationGlow?.primary?.color.swiftUIColor
-        let customAccent: Color? = (model.matchActiveAppAppearance && model.activeAppPalette != .perchDefault)
+        let customAccent: Color? = dropHoverAccent ?? ((model.matchActiveAppAppearance && model.activeAppPalette != .perchDefault)
             ? model.activeAppPalette.accent
-            : notificationAccent
+            : notificationAccent)
         let matteRimColor: Color = (customAccent != nil && presentation != .compact)
-            ? (model.activeAppPalette != .perchDefault ? model.activeAppPalette.subtleIslandRim : (notificationAccent?.opacity(0.24) ?? IslandTheme.rimStroke))
+            ? (dropHoverAccent?.opacity(0.45) ?? (model.activeAppPalette != .perchDefault ? model.activeAppPalette.subtleIslandRim : (notificationAccent?.opacity(0.24) ?? IslandTheme.rimStroke)))
             : IslandTheme.rimStroke
 
         if layout.hasNotch {
-            let flare: CGFloat = presentation == .expanded ? 14 : (presentation == .peek ? 10 : ScreenGeometryCalculator.notchTopFlareCompact)
-            let radius: CGFloat = presentation == .expanded ? 24 : (presentation == .peek ? 11 : 10)
+            let flare: CGFloat = isLargeShell ? 14 : (presentation == .peek ? 10 : ScreenGeometryCalculator.notchTopFlareCompact)
+            let radius: CGFloat = isLargeShell ? 24 : (presentation == .peek ? 11 : 10)
             let shape = NotchMergedShape(topFlare: flare, bottomRadius: radius)
             let showBorderAndShadow = presentation != .compact || hasActiveEvent
             let isGlassActive = usesGlass && presentation != .compact
             let shellGlass: Glass = isGlassActive ? .regular.tint(IslandTheme.glassShellTint) : .identity
 
-            // Single unified view identity across compact <-> peek <-> expanded so SwiftUI smoothly
-            // spring-morphs width, height, topFlare, bottomRadius, and glass transition without popping.
+            // Single unified view identity across compact <-> peek <-> expanded <-> dropMode so SwiftUI
+            // smoothly spring-morphs width, height, topFlare, bottomRadius, and glass transition without popping.
             ZStack {
                 // Solid notch-black base visible in collapsed state (zero backdrop compositing at idle)
                 // and when Liquid Glass is disabled or Reduce Transparency is active.
@@ -166,8 +154,8 @@ struct IslandRootView: View {
                 LinearGradient(
                     stops: [
                         .init(color: Color.black, location: 0.0),
-                        .init(color: Color.black.opacity(presentation == .expanded ? 0.96 : 0.84), location: presentation == .expanded ? 0.26 : 0.28),
-                        .init(color: Color.black.opacity(presentation == .expanded ? 0.55 : 0.45), location: presentation == .expanded ? 0.54 : 0.65),
+                        .init(color: Color.black.opacity(isLargeShell ? 0.96 : 0.84), location: isLargeShell ? 0.26 : 0.28),
+                        .init(color: Color.black.opacity(isLargeShell ? 0.55 : 0.45), location: isLargeShell ? 0.54 : 0.65),
                         .init(color: Color.black.opacity(0.16), location: 1.0),
                     ],
                     startPoint: .top,
@@ -175,7 +163,7 @@ struct IslandRootView: View {
                 )
                 .opacity(isGlassActive ? 1.0 : 0.0)
 
-                // Full-width bottom-only active-app color glow (never climbs the left side or top bar).
+                // Full-width bottom-only active-app / drop-hover color glow.
                 LinearGradient(
                     stops: [
                         .init(color: (customAccent ?? .clear).opacity(0.26), location: 0.0),
@@ -205,7 +193,7 @@ struct IslandRootView: View {
                         startPoint: .top,
                         endPoint: .bottom
                     )
-                    .frame(height: presentation == .expanded ? 18 : 6)
+                    .frame(height: isLargeShell ? 18 : 6)
                     Spacer(minLength: 0)
                 }
                 .clipShape(shape)
@@ -228,11 +216,11 @@ struct IslandRootView: View {
             }
             .shadow(
                 color: showBorderAndShadow
-                    ? Color.black.opacity(presentation == .expanded ? 0.48 : (presentation == .peek ? 0.34 : 0.42))
+                    ? Color.black.opacity(isLargeShell ? 0.48 : (presentation == .peek ? 0.34 : 0.42))
                     : .clear,
-                radius: presentation == .expanded ? (isGlassActive ? 22 : 18) : (presentation == .peek ? 10 : 8),
+                radius: isLargeShell ? (isGlassActive ? 22 : 18) : (presentation == .peek ? 10 : 8),
                 x: 0,
-                y: presentation == .expanded ? (isGlassActive ? 10 : 8) : (presentation == .peek ? 4 : 3)
+                y: isLargeShell ? (isGlassActive ? 10 : 8) : (presentation == .peek ? 4 : 3)
             )
             .background(alignment: .top) {
                 if let glow = model.notificationGlow, !glow.isEmpty {
@@ -263,7 +251,7 @@ struct IslandRootView: View {
                 }
             }
         } else {
-            let radius: CGFloat = presentation == .expanded ? 24 : (presentation == .peek ? 18 : 11)
+            let radius: CGFloat = isLargeShell ? 24 : (presentation == .peek ? 18 : 11)
             let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
             let isGlassActive = usesGlass && !hideVisualIdlePill && (presentation != .compact || hasActiveEvent)
             let shellGlass: Glass = isGlassActive
@@ -320,10 +308,10 @@ struct IslandRootView: View {
             .shadow(
                 color: hideVisualIdlePill
                     ? .clear
-                    : Color.black.opacity(presentation == .expanded ? 0.45 : (isGlassActive ? 0.28 : 0.25)),
-                radius: presentation == .expanded ? (isGlassActive ? 20 : 18) : (isGlassActive ? 8 : 6),
+                    : Color.black.opacity(isLargeShell ? 0.45 : (isGlassActive ? 0.28 : 0.25)),
+                radius: isLargeShell ? (isGlassActive ? 20 : 18) : (isGlassActive ? 8 : 6),
                 x: 0,
-                y: presentation == .expanded ? (isGlassActive ? 9 : 8) : (isGlassActive ? 3 : 2)
+                y: isLargeShell ? (isGlassActive ? 9 : 8) : (isGlassActive ? 3 : 2)
             )
             .background {
                 if let glow = model.notificationGlow, !glow.isEmpty {
@@ -383,12 +371,16 @@ struct IslandRootView: View {
                 hasArtwork: isNowPlaying,
                 isVolumePeek: isVolume
             )
-        case .expanded, .hidden:
+        case .expanded, .dropMode, .hidden:
             return layout.size(for: presentation)
         }
     }
 
     private func transitionAnimation(for presentation: IslandPresentationState) -> Animation {
-        IslandMotion.transitionAnimation(for: presentation, reduceMotion: model.reduceMotion)
+        IslandMotion.transitionAnimation(
+            for: presentation,
+            from: model.previousPresentation,
+            reduceMotion: model.reduceMotion
+        )
     }
 }

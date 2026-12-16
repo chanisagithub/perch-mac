@@ -8,6 +8,7 @@ enum EventPriority: Int, Comparable, Sendable, CaseIterable {
     case nowPlaying = 10
     case deviceOrPower = 20
     case agentNeedsInput = 30
+    case userAction = 40
 
     static func < (lhs: EventPriority, rhs: EventPriority) -> Bool {
         lhs.rawValue < rhs.rawValue
@@ -22,6 +23,7 @@ enum IslandEventKind: Equatable, Sendable {
     case device(title: String, detail: String, symbolName: String)
     case agent(sessionCount: Int, needsInputCount: Int, primaryProject: String, statusLabel: String)
     case systemNotice(title: String, detail: String, symbolName: String)
+    case dropNotice(title: String, detail: String, symbolName: String, isError: Bool)
 
     var primaryLabel: String {
         switch self {
@@ -36,6 +38,8 @@ enum IslandEventKind: Equatable, Sendable {
         case let .agent(_, _, primaryProject, _):
             return primaryProject
         case let .systemNotice(title, _, _):
+            return title
+        case let .dropNotice(title, _, _, _):
             return title
         }
     }
@@ -57,6 +61,8 @@ enum IslandEventKind: Equatable, Sendable {
             return sessionCount > 1 ? "\(statusLabel) · \(sessionCount) sessions" : statusLabel
         case let .systemNotice(_, detail, _):
             return detail.isEmpty ? nil : detail
+        case let .dropNotice(_, detail, _, _):
+            return detail.isEmpty ? nil : detail
         }
     }
 
@@ -73,6 +79,8 @@ enum IslandEventKind: Equatable, Sendable {
         case let .agent(_, needsInputCount, _, _):
             return needsInputCount > 0 ? "exclamationmark.bubble.fill" : "terminal.fill"
         case let .systemNotice(_, _, symbolName):
+            return symbolName
+        case let .dropNotice(_, _, symbolName, _):
             return symbolName
         }
     }

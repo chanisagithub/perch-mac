@@ -70,6 +70,8 @@ struct IslandScreenLayout: Equatable, Sendable {
     let peekTopInset: CGFloat
     let expandedSize: CGSize
     let expandedTopInset: CGFloat
+    let dropModeSize: CGSize
+    let dropModeTopInset: CGFloat
     let windowFrame: CGRect
 
     /// Horizontal offset of the island anchor relative to the window's horizontal center.
@@ -93,6 +95,8 @@ struct IslandScreenLayout: Equatable, Sendable {
             return peekSize
         case .expanded:
             return expandedSize
+        case .dropMode:
+            return dropModeSize
         }
     }
 
@@ -106,6 +110,8 @@ struct IslandScreenLayout: Equatable, Sendable {
             return peekTopInset
         case .expanded:
             return expandedTopInset
+        case .dropMode:
+            return dropModeTopInset
         }
     }
 
@@ -309,6 +315,8 @@ enum ScreenGeometryCalculator {
         let peekTopInset: CGFloat
         let expandedSize: CGSize
         let expandedTopInset: CGFloat
+        let dropModeSize: CGSize
+        let dropModeTopInset: CGFloat
 
         if hasNotch {
             let notchWidth: CGFloat
@@ -339,6 +347,9 @@ enum ScreenGeometryCalculator {
             let expandedWidth = min(maxAvailableWidth, 404)
             expandedSize = CGSize(width: expandedWidth, height: 204)
             expandedTopInset = 0
+
+            dropModeSize = CGSize(width: expandedWidth, height: 184)
+            dropModeTopInset = 0
         } else {
             anchorCenterX = screen.frame.midX
             hardwareNotchSize = nil
@@ -352,11 +363,15 @@ enum ScreenGeometryCalculator {
             let expandedWidth = min(maxAvailableWidth, 388)
             expandedSize = CGSize(width: expandedWidth, height: 186)
             expandedTopInset = fallbackExpandedTopInset
+
+            dropModeSize = CGSize(width: expandedWidth, height: 168)
+            dropModeTopInset = fallbackExpandedTopInset
         }
 
-        let maxIslandWidth = max(expandedSize.width, peekSize.width)
+        let maxIslandWidth = max(max(expandedSize.width, peekSize.width), dropModeSize.width)
         let windowWidth = min(screen.frame.width, maxIslandWidth + (windowHorizontalPadding * 2))
-        let windowHeight = expandedTopInset + expandedSize.height + windowBottomPadding
+        let maxContentHeight = max(expandedTopInset + expandedSize.height, dropModeTopInset + dropModeSize.height)
+        let windowHeight = maxContentHeight + windowBottomPadding
 
         let desiredMinX = anchorCenterX - (windowWidth / 2.0)
         let clampedMinX = min(
@@ -379,6 +394,8 @@ enum ScreenGeometryCalculator {
             peekTopInset: peekTopInset,
             expandedSize: expandedSize,
             expandedTopInset: expandedTopInset,
+            dropModeSize: dropModeSize,
+            dropModeTopInset: dropModeTopInset,
             windowFrame: windowFrame
         )
     }

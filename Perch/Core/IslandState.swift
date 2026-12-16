@@ -6,6 +6,7 @@ enum IslandPresentationState: String, Equatable, Sendable {
     case compact
     case peek
     case expanded
+    case dropMode
 }
 
 /// Reasons that suppress the island into `.hidden`.
@@ -24,6 +25,7 @@ struct IslandStateSnapshot: Equatable, Sendable {
     let queuedEvents: [IslandEvent]
     let isHovering: Bool
     let isPinnedExpanded: Bool
+    let isDropModeActive: Bool
     let suppressionReasons: Set<IslandSuppressionReason>
 
     var isSuppressed: Bool { !suppressionReasons.isEmpty }
@@ -40,6 +42,7 @@ struct IslandTransitionEffect: Equatable, Sendable {
     enum HapticKind: Equatable, Sendable {
         case expand
         case peek
+        case targetHover
     }
 }
 
@@ -49,11 +52,14 @@ struct IslandStateMachine: Sendable {
     private(set) var presentation: IslandPresentationState = .compact
     private(set) var isHovering: Bool = false
     private(set) var isPinnedExpanded: Bool = false
+    private(set) var isDropModeActive: Bool = false
     private(set) var suppressionReasons: Set<IslandSuppressionReason> = []
 
     private var eventsByID: [String: IslandEvent] = [:]
     private var peekingEventID: String?
     private var peekUntil: Date?
+    private var preDropPresentation: IslandPresentationState?
+    private var pendingDropPeekEventID: String?
 
     init() {}
 
@@ -65,8 +71,16 @@ struct IslandStateMachine: Sendable {
             queuedEvents: sorted,
             isHovering: isHovering,
             isPinnedExpanded: isPinnedExpanded,
+            isDropModeActive: isDropModeActive,
             suppressionReasons: suppressionReasons
         )
+    }
+
+    private var hasHardSuppression: Bool {
+        suppressionReasons.contains(.userHidden)
+            || suppressionReasons.contains(.systemAsleep)
+            || suppressionReasons.contains(.screenLocked)
+            || suppressionReasons.contains(.noScreen)
     }
 
     /// Earliest future timestamp at which a peek or transient event expires.
@@ -102,7 +116,19 @@ struct IslandStateMachine: Sendable {
         let newActive = sortedEvents().first
         var haptic: IslandTransitionEffect.HapticKind?
 
-        if !suppressionReasons.isEmpty {
+        if presentation == .dropMode {
+            // Drop mode is user-driven and outranks everything else while a drag is active.
+            // Queue incoming events (including agent needs input) so they are shown afterward.
+            if event.prefersPeek {
+                if let existingID = pendingDropPeekEventID, let existing = eventsByID[existingID] {
+                    if event.priority >= existing.priority {
+                        pendingDropPeekEventID = event.id
+                    }
+                } else {
+                    pendingDropPeekEventID = event.id
+                }
+            }
+        } else if !suppressionReasons.isEmpty {
             presentation = .hidden
             clearPeek()
         } else if presentation == .expanded {
@@ -146,6 +172,9 @@ struct IslandStateMachine: Sendable {
 
         eventsByID.removeValue(forKey: eventID)
         purgeExpiredInternal(now: now)
+        if pendingDropPeekEventID == eventID {
+            pendingDropPeekEventID = nil
+        }
 
         if presentation == .peek, peekingEventID == eventID {
             clearPeek()
@@ -161,8 +190,12 @@ struct IslandStateMachine: Sendable {
         let previousActive = sortedEvents().first
 
         let removedPeeking = peekingEventID.flatMap { eventsByID[$0]?.moduleID == moduleID } ?? false
+        let removedPendingDropPeek = pendingDropPeekEventID.flatMap { eventsByID[$0]?.moduleID == moduleID } ?? false
         eventsByID = eventsByID.filter { $0.value.moduleID != moduleID }
         purgeExpiredInternal(now: now)
+        if removedPendingDropPeek {
+            pendingDropPeekEventID = nil
+        }
 
         if presentation == .peek, removedPeeking {
             clearPeek()
@@ -178,6 +211,9 @@ struct IslandStateMachine: Sendable {
         let previousActive = sortedEvents().first
 
         purgeExpiredInternal(now: now)
+        if let pendingID = pendingDropPeekEventID, eventsByID[pendingID] == nil {
+            pendingDropPeekEventID = nil
+        }
 
         if presentation == .peek {
             let peekExpired = peekUntil.map { $0 <= now } ?? true
@@ -198,6 +234,10 @@ struct IslandStateMachine: Sendable {
 
         purgeExpiredInternal(now: now)
         isHovering = hovering
+
+        if presentation == .dropMode {
+            return finishTransition(previousPresentation: previousPresentation, previousActive: previousActive, haptic: nil, now: now)
+        }
 
         guard suppressionReasons.isEmpty else {
             presentation = .hidden
@@ -230,6 +270,10 @@ struct IslandStateMachine: Sendable {
         purgeExpiredInternal(now: now)
         isPinnedExpanded = pinned
 
+        if presentation == .dropMode {
+            return finishTransition(previousPresentation: previousPresentation, previousActive: previousActive, haptic: nil, now: now)
+        }
+
         guard suppressionReasons.isEmpty else {
             presentation = .hidden
             clearPeek()
@@ -251,6 +295,79 @@ struct IslandStateMachine: Sendable {
         return finishTransition(previousPresentation: previousPresentation, previousActive: previousActive, haptic: haptic, now: now)
     }
 
+    /// Enters or exits the user-driven temporary `.dropMode` state.
+    /// Outranks all other active presentations and queues incoming events until exit.
+    @discardableResult
+    mutating func setDropMode(_ active: Bool, now: Date) -> IslandTransitionEffect {
+        let previousPresentation = presentation
+        let previousActive = sortedEvents().first
+
+        purgeExpiredInternal(now: now)
+        if let pendingID = pendingDropPeekEventID, eventsByID[pendingID] == nil {
+            pendingDropPeekEventID = nil
+        }
+
+        var haptic: IslandTransitionEffect.HapticKind?
+
+        if active {
+            guard !hasHardSuppression else {
+                isDropModeActive = false
+                preDropPresentation = nil
+                pendingDropPeekEventID = nil
+                presentation = .hidden
+                clearPeek()
+                return finishTransition(previousPresentation: previousPresentation, previousActive: previousActive, haptic: nil, now: now)
+            }
+
+            if !isDropModeActive {
+                preDropPresentation = presentation
+                isDropModeActive = true
+                pendingDropPeekEventID = nil
+                presentation = .dropMode
+            }
+        } else if isDropModeActive {
+            isDropModeActive = false
+            let savedPreDrop = preDropPresentation
+            preDropPresentation = nil
+            let deferredPeekID = pendingDropPeekEventID
+            pendingDropPeekEventID = nil
+
+            if !suppressionReasons.isEmpty {
+                presentation = .hidden
+                clearPeek()
+            } else if let deferredPeekID,
+                      let deferredEvent = eventsByID[deferredPeekID],
+                      let topActive = sortedEvents().first,
+                      topActive.id == deferredEvent.id {
+                presentation = .peek
+                peekingEventID = deferredEvent.id
+                let desiredEnd = now.addingTimeInterval(deferredEvent.peekDuration)
+                if let expiresAt = deferredEvent.expiresAt {
+                    peekUntil = min(desiredEnd, expiresAt)
+                } else {
+                    peekUntil = desiredEnd
+                }
+                if deferredEvent.priority >= .deviceOrPower {
+                    haptic = .peek
+                }
+            } else if isPinnedExpanded || (savedPreDrop == .expanded && isHovering) {
+                presentation = .expanded
+                clearPeek()
+            } else if savedPreDrop == .peek,
+                      let peekingEventID,
+                      eventsByID[peekingEventID] != nil,
+                      let peekUntil,
+                      peekUntil > now {
+                presentation = .peek
+            } else {
+                clearPeek()
+                presentation = .compact
+            }
+        }
+
+        return finishTransition(previousPresentation: previousPresentation, previousActive: previousActive, haptic: haptic, now: now)
+    }
+
     @discardableResult
     mutating func addSuppression(_ reason: IslandSuppressionReason, now: Date) -> IslandTransitionEffect {
         let previousPresentation = presentation
@@ -261,6 +378,14 @@ struct IslandStateMachine: Sendable {
         if reason == .systemAsleep || reason == .screenLocked {
             isPinnedExpanded = false
         }
+
+        if isDropModeActive && reason == .fullScreenApp && !hasHardSuppression {
+            return finishTransition(previousPresentation: previousPresentation, previousActive: previousActive, haptic: nil, now: now)
+        }
+
+        isDropModeActive = false
+        preDropPresentation = nil
+        pendingDropPeekEventID = nil
         clearPeek()
         presentation = .hidden
 
@@ -275,7 +400,7 @@ struct IslandStateMachine: Sendable {
         suppressionReasons.remove(reason)
         purgeExpiredInternal(now: now)
 
-        if suppressionReasons.isEmpty, presentation == .hidden {
+        if !isDropModeActive, suppressionReasons.isEmpty, presentation == .hidden {
             presentation = isPinnedExpanded ? .expanded : .compact
         }
 

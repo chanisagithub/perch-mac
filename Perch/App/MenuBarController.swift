@@ -11,6 +11,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         var hasActiveNotificationGlow: @MainActor () -> Bool
         var onToggleExpand: @MainActor () -> Void
         var onToggleHidden: @MainActor () -> Void
+        var onSendViaAirDrop: @MainActor () -> Void
         var onPreviewPeek: @MainActor () -> Void
         var onPreviewNotificationGlow: @MainActor () -> Void
         var onClearNotificationGlow: @MainActor () -> Void
@@ -26,6 +27,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private let statusLineItem = NSMenuItem(title: "Perch", action: nil, keyEquivalent: "")
     private let toggleExpandItem = NSMenuItem(title: "Expand Island", action: #selector(handleToggleExpand), keyEquivalent: "")
     private let toggleHideItem = NSMenuItem(title: "Hide Island", action: #selector(handleToggleHidden), keyEquivalent: "")
+    private let sendViaAirDropItem = NSMenuItem(title: "Send via AirDrop…", action: #selector(handleSendViaAirDrop), keyEquivalent: "")
     private let previewPeekItem = NSMenuItem(title: "Preview Peek Event", action: #selector(handlePreviewPeek), keyEquivalent: "")
     private let previewGlowItem = NSMenuItem(title: "Preview Notification Glow", action: #selector(handlePreviewGlow), keyEquivalent: "")
     private let clearGlowItem = NSMenuItem(title: "Clear Notification Glow", action: #selector(handleClearGlow), keyEquivalent: "")
@@ -53,12 +55,14 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
         statusLineItem.isEnabled = false
 
-        for item in [toggleExpandItem, toggleHideItem, previewPeekItem, previewGlowItem, clearGlowItem, launchAtLoginItem, settingsItem, quitItem] {
+        for item in [toggleExpandItem, toggleHideItem, sendViaAirDropItem, previewPeekItem, previewGlowItem, clearGlowItem, launchAtLoginItem, settingsItem, quitItem] {
             item.target = self
         }
 
         menu.delegate = self
         menu.addItem(statusLineItem)
+        menu.addItem(.separator())
+        menu.addItem(sendViaAirDropItem)
         menu.addItem(.separator())
         menu.addItem(toggleExpandItem)
         menu.addItem(toggleHideItem)
@@ -93,6 +97,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func handleToggleHidden() {
         actions.onToggleHidden()
+    }
+
+    @objc private func handleSendViaAirDrop() {
+        actions.onSendViaAirDrop()
     }
 
     @objc private func handlePreviewPeek() {
