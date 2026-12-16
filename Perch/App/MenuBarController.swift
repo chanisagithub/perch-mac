@@ -16,6 +16,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         var onPreviewNotificationGlow: @MainActor () -> Void
         var onClearNotificationGlow: @MainActor () -> Void
         var onToggleLaunchAtLogin: @MainActor () -> Void
+        var onOpenOnboarding: @MainActor () -> Void
         var onOpenSettings: @MainActor () -> Void
         var onQuit: @MainActor () -> Void
     }
@@ -32,6 +33,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private let previewGlowItem = NSMenuItem(title: "Preview Notification Glow", action: #selector(handlePreviewGlow), keyEquivalent: "")
     private let clearGlowItem = NSMenuItem(title: "Clear Notification Glow", action: #selector(handleClearGlow), keyEquivalent: "")
     private let launchAtLoginItem = NSMenuItem(title: "Launch at Login", action: #selector(handleToggleLaunchAtLogin), keyEquivalent: "")
+    private let onboardingItem = NSMenuItem(title: "Setup Walkthrough…", action: #selector(handleOpenOnboarding), keyEquivalent: "")
     private let settingsItem = NSMenuItem(title: "Settings…", action: #selector(handleOpenSettings), keyEquivalent: ",")
     private let quitItem = NSMenuItem(title: "Quit Perch", action: #selector(handleQuit), keyEquivalent: "q")
 
@@ -55,7 +57,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
         statusLineItem.isEnabled = false
 
-        for item in [toggleExpandItem, toggleHideItem, sendViaAirDropItem, previewPeekItem, previewGlowItem, clearGlowItem, launchAtLoginItem, settingsItem, quitItem] {
+        for item in [toggleExpandItem, toggleHideItem, sendViaAirDropItem, previewPeekItem, previewGlowItem, clearGlowItem, launchAtLoginItem, onboardingItem, settingsItem, quitItem] {
             item.target = self
         }
 
@@ -71,6 +73,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(clearGlowItem)
         menu.addItem(.separator())
         menu.addItem(launchAtLoginItem)
+        menu.addItem(onboardingItem)
         menu.addItem(settingsItem)
         menu.addItem(.separator())
         menu.addItem(quitItem)
@@ -117,6 +120,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func handleToggleLaunchAtLogin() {
         actions.onToggleLaunchAtLogin()
+    }
+
+    @objc private func handleOpenOnboarding() {
+        actions.onOpenOnboarding()
     }
 
     @objc private func handleOpenSettings() {

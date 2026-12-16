@@ -11,9 +11,11 @@ final class AppCoordinator: NSObject {
     private let viewModel: IslandViewModel
     private let windowController = IslandWindowController()
     private let settingsWindowController = SettingsWindowController()
+    private let onboardingWindowController = OnboardingWindowController()
     private let glowPreviewController = NotificationGlowPreviewController()
 
     private var moduleHost: ModuleHost!
+    private var shortcutsController: ShortcutsController!
     private var geometryMonitor: ScreenGeometryMonitor!
     private var menuBarController: MenuBarController?
 
@@ -34,6 +36,10 @@ final class AppCoordinator: NSObject {
 
     var settingsWindow: NSWindow? {
         settingsWindowController.window
+    }
+
+    var onboardingWindow: NSWindow? {
+        onboardingWindowController.window
     }
 
     override init() {
@@ -58,6 +64,15 @@ final class AppCoordinator: NSObject {
         self.moduleHost = ModuleHost { [weak self] moduleID, action in
             self?.handleModuleAction(moduleID: moduleID, action: action)
         }
+
+        self.shortcutsController = ShortcutsController(
+            onPublishAction: { [weak self] action in
+                self?.handleModuleAction(moduleID: ShortcutsController.moduleID, action: action)
+            },
+            onTimerStateChanged: { [weak self] timerState in
+                self?.viewModel.activeTimer = timerState
+            }
+        )
 
         self.geometryMonitor = ScreenGeometryMonitor(
             settings: store,
@@ -114,6 +129,7 @@ final class AppCoordinator: NSObject {
                 onPreviewNotificationGlow: { [weak self] in self?.triggerPreviewNotificationGlow() },
                 onClearNotificationGlow: { [weak self] in self?.clearAllNotificationGlows() },
                 onToggleLaunchAtLogin: { [weak self] in self?.toggleLaunchAtLoginFromMenu() },
+                onOpenOnboarding: { [weak self] in self?.openOnboarding() },
                 onOpenSettings: { [weak self] in self?.openSettings() },
                 onQuit: { NSApp.terminate(nil) }
             )
@@ -121,7 +137,17 @@ final class AppCoordinator: NSObject {
 
         geometryMonitor.start()
         moduleHost.reconcile(with: settings)
+        ShortcutsActionBridge.shared.attach { [weak self] command in
+            self?.shortcutsController.handle(command) ?? false
+        }
         syncModuleVisibility()
+
+        if !settings.hasCompletedOnboarding {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                guard let self, self.isStarted, !self.settings.hasCompletedOnboarding else { return }
+                self.openOnboarding()
+            }
+        }
     }
 
     func terminate() {
@@ -136,11 +162,14 @@ final class AppCoordinator: NSObject {
         agentIconTask?.cancel()
         agentIconTask = nil
 
+        ShortcutsActionBridge.shared.detach()
+        shortcutsController.teardown()
         moduleHost.stopAll()
         standaloneAirDropService?.cancelPending()
         standaloneAirDropService = nil
         geometryMonitor.stop()
 
+        onboardingWindowController.close()
         settingsWindowController.close()
         windowController.teardown()
 
@@ -192,6 +221,15 @@ final class AppCoordinator: NSObject {
         viewModel.onOpenSettings = { [weak self] in self?.openSettings() }
         viewModel.onDismissEvent = { [weak self] id in
             self?.applyStateMutation { $0.revoke(eventID: id, now: Date()) }
+        }
+        viewModel.onToggleTimerPause = { [weak self] in
+            self?.shortcutsController.togglePauseResume()
+        }
+        viewModel.onAddTimerMinute = { [weak self] in
+            self?.shortcutsController.addOneMinute()
+        }
+        viewModel.onStopTimer = { [weak self] in
+            _ = self?.shortcutsController.stopTimer()
         }
         AppModuleRegistry.bindModuleActions(
             viewModel: viewModel,
@@ -614,8 +652,39 @@ final class AppCoordinator: NSObject {
                 onClearShelf: { [weak self] in
                     self?.moduleHost.runningModule(id: DropZoneModule.moduleID, as: DropZoneModule.self)?.clearShelf()
                 },
+                onOpenOnboarding: { [weak self] in
+                    self?.openOnboarding()
+                },
                 onRunMediaSelfTest: { [weak self] in
                     await self?.runMediaSelfTest() ?? false
+                }
+            )
+        )
+    }
+
+    func openOnboarding() {
+        if stateMachine.presentation == .expanded, !stateMachine.isPinnedExpanded {
+            cancelHoverWork()
+            applyStateMutation { $0.setHovering(false, now: Date()) }
+        }
+
+        onboardingWindowController.open(
+            settings: settings,
+            viewModel: viewModel,
+            callbacks: OnboardingWindowController.Callbacks(
+                onToggleLaunchAtLogin: { enabled in
+                    try LaunchAtLogin.setEnabled(enabled)
+                },
+                onPreviewPeek: { [weak self] in self?.triggerPreviewPeek() },
+                onPreviewNotificationGlow: { [weak self] in
+                    self?.triggerPreviewNotificationGlow()
+                },
+                onRecheckNotificationPermission: { [weak self] in
+                    self?.moduleHost.runningModule(id: NotificationGlowModule.moduleID, as: NotificationGlowModule.self)?.recheckPermission()
+                },
+                onOpenSettings: { [weak self] in self?.openSettings() },
+                onCompleted: { [weak self] in
+                    self?.settings.hasCompletedOnboarding = true
                 }
             )
         )

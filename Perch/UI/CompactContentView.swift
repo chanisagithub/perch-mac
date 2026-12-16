@@ -81,6 +81,10 @@ struct CompactContentView: View {
             Image(systemName: event.kind.symbolName)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(color)
+        case let .timer(_, _, isPaused, _):
+            Image(systemName: event.kind.symbolName)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(isPaused ? IslandTheme.accentAmber : IslandTheme.accentCoral)
         default:
             Image(systemName: event.kind.symbolName)
                 .font(.system(size: 11, weight: .semibold))
@@ -110,6 +114,22 @@ struct CompactContentView: View {
                 Circle()
                     .fill(color)
                     .frame(width: 6, height: 6)
+            }
+        case let .timer(_, endsAt, isPaused, pausedRemaining):
+            if !isPaused, let endsAt, endsAt > Date() {
+                Text(endsAt, style: .timer)
+                    .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(IslandTheme.accentCoral)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+            } else {
+                Text(IslandTimerFormatter.format(pausedRemaining))
+                    .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(IslandTheme.accentAmber)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
             }
         default:
             Circle()
@@ -162,6 +182,20 @@ struct CompactContentView: View {
                         reduceMotion: reduceMotion,
                         isSuppressed: isSuppressed
                     )
+                } else if case let .timer(_, endsAt, isPaused, pausedRemaining) = activeEvent.kind {
+                    if !isPaused, let endsAt, endsAt > Date() {
+                        Text(endsAt, style: .timer)
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(IslandTheme.accentCoral)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    } else {
+                        Text(IslandTimerFormatter.format(pausedRemaining))
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(IslandTheme.accentAmber)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    }
                 } else {
                     Circle()
                         .fill(

@@ -37,6 +37,11 @@ final class SettingsStore: UserDefaultsSettingsHost {
     @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored var onChange: (@MainActor () -> Void)?
 
+    // MARK: - Onboarding
+
+    @ObservationIgnored @StoredSetting("perch.onboarding.completed", default: false)
+    var hasCompletedOnboarding: Bool
+
     // MARK: - Display & Interaction
 
     @ObservationIgnored @StoredSetting("perch.displayPreference", default: .builtInWithFallback)

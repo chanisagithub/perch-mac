@@ -39,6 +39,8 @@ struct ExpandedContentView: View {
                 return model.volume?.deviceName ?? "Audio"
             }
             return "Audio"
+        case .timer:
+            return "Timer"
         default:
             if let glow = model.notificationGlow, let primary = glow.primary {
                 let total = glow.activeItems.reduce(0) { $0 + $1.count }
@@ -356,6 +358,19 @@ struct ExpandedContentView: View {
                     usesLiquidGlass: usesLiquidGlass,
                     reduceMotion: reduceMotion,
                     onDismiss: { model.onDismissEvent?(activeEvent.id) }
+                )
+            }
+
+        case .timer where model.activeTimer != nil:
+            if let timer = model.activeTimer {
+                TimerCardView(
+                    timer: timer,
+                    usesLiquidGlass: usesLiquidGlass,
+                    isSuppressed: snapshot.isSuppressed,
+                    reduceMotion: reduceMotion,
+                    onTogglePause: { model.onToggleTimerPause?() },
+                    onAddMinute: { model.onAddTimerMinute?() },
+                    onStop: { model.onStopTimer?() }
                 )
             }
 

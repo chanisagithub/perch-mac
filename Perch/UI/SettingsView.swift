@@ -22,6 +22,7 @@ struct SettingsView: View {
     private let onRecheckNotificationPermission: @MainActor () -> Void
     private let onSendViaAirDrop: @MainActor () -> Void
     private let onClearShelf: @MainActor () -> Void
+    private let onOpenOnboarding: @MainActor () -> Void
     private let onRunMediaSelfTest: @MainActor () async -> Bool
 
     private let shelfExpiryChoices: [Int] = [1, 6, 12, 24, 48]
@@ -38,6 +39,7 @@ struct SettingsView: View {
         onRecheckNotificationPermission: @escaping @MainActor () -> Void = {},
         onSendViaAirDrop: @escaping @MainActor () -> Void = {},
         onClearShelf: @escaping @MainActor () -> Void = {},
+        onOpenOnboarding: @escaping @MainActor () -> Void = {},
         onRunMediaSelfTest: @escaping @MainActor () async -> Bool
     ) {
         self.settings = settings
@@ -54,6 +56,7 @@ struct SettingsView: View {
         self.onRecheckNotificationPermission = onRecheckNotificationPermission
         self.onSendViaAirDrop = onSendViaAirDrop
         self.onClearShelf = onClearShelf
+        self.onOpenOnboarding = onOpenOnboarding
         self.onRunMediaSelfTest = onRunMediaSelfTest
     }
 
@@ -391,7 +394,32 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Diagnostics") {
+            Section("Shortcuts & Diagnostics") {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Apple Shortcuts")
+                        Text("Start Island Timer, Stop Island Timer, Show Island Message")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Open Shortcuts") {
+                        if let url = URL(string: "shortcuts://") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .buttonStyle(.glass)
+                }
+
+                HStack {
+                    Text("Guided setup for Coding Agents & Notification Glow")
+                    Spacer()
+                    Button("Setup Walkthrough…") {
+                        onOpenOnboarding()
+                    }
+                    .buttonStyle(.glass)
+                }
+
                 HStack {
                     Text("Test peek notification & haptic")
                     Spacer()
