@@ -48,6 +48,7 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
     private var lastNotificationGlowConfig: NotificationGlowModule.Configuration
     private var lastPresentation: IslandPresentationState = .compact
     private var lastPrimaryAgentKind: CodingAgentKind?
+    private var lastMediaPlaybackIdentity: String?
     private var agentIconTask: Task<Void, Never>?
     private var hoverWorkItem: DispatchWorkItem?
     private var deadlineWorkItem: DispatchWorkItem?
@@ -91,8 +92,8 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
                 onScreenLockChanged: { [weak self] locked in
                     self?.handleSuppression(reason: .screenLocked, active: locked)
                 },
-                onFullScreenNotchlessChanged: { [weak self] suppressed in
-                    self?.handleSuppression(reason: .fullScreenNotchless, active: suppressed)
+                onFullScreenChanged: { [weak self] suppressed in
+                    self?.handleSuppression(reason: .fullScreenApp, active: suppressed)
                 },
                 onReduceMotionChanged: { [weak self] reduced in
                     self?.systemReduceMotion = reduced
@@ -147,10 +148,16 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
                     provider: MediaRemoteAdapterProvider(),
                     peekOnTrackChange: { [weak self] in self?.settings.peekOnTrackChange ?? true },
                     onViewStateChanged: { [weak self] mediaState in
-                        self?.viewModel.nowPlaying = mediaState
-                        self?.moduleHost
+                        guard let self else { return }
+                        self.viewModel.nowPlaying = mediaState
+                        self.moduleHost
                             .runningModule(id: LyricsModule.moduleID, as: LyricsModule.self)?
                             .handleNowPlayingChanged(mediaState)
+                        let playbackIdentity = mediaState.map { "\($0.track.bundleIdentifier)|\($0.track.isPlaying)" }
+                        if playbackIdentity != self.lastMediaPlaybackIdentity {
+                            self.lastMediaPlaybackIdentity = playbackIdentity
+                            self.geometryMonitor.notifyMediaActivityChanged()
+                        }
                     },
                     onHealthChanged: { [weak self] health in
                         self?.viewModel.mediaProviderHealth = health

@@ -268,7 +268,8 @@ struct SettingsView: View {
                 }
 
                 Toggle("Show subtle resting pill on notchless displays", isOn: $settings.showIdlePillOnNotchless)
-                Toggle("Hide over full-screen apps on notchless displays", isOn: $settings.hideInFullScreenOnNotchless)
+                Toggle("Hide island & previews over full-screen apps", isOn: $settings.hideInFullScreenOnNotchless)
+                    .help("Hides Perch, peeks, and hover previews whenever an app is full-screen on the active display.")
             }
 
             Section("Interaction & Motion") {

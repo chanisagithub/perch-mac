@@ -179,4 +179,145 @@ final class ScreenGeometryTests: XCTestCase {
         XCTAssertLessThan(shortPill.width, longPill.width)
         XCTAssertEqual(longPill.width, notchlessLayout.peekSize.width)
     }
+
+    func testFullScreenDetectionOnSecondaryAndBuiltInDisplaysHandlesNativeAndLegacyPlayers() {
+        // Matches real dual-monitor geometry: Built-in 1512x982 + secondary MSI MP251 at (1512, 399, 1920, 1080)
+        // Quartz bounds for secondary screen: (1512, 982 - 1479 = -497, 1920, 1080)
+        let secondaryOffsetScreen = ScreenDescriptor(
+            displayID: 2,
+            localizedName: "MSI MP251",
+            frame: CGRect(x: 1512, y: 399, width: 1920, height: 1080),
+            visibleFrame: CGRect(x: 1512, y: 399, width: 1920, height: 1050),
+            safeAreaTop: 0,
+            auxiliaryTopLeftArea: nil,
+            auxiliaryTopRightArea: nil,
+            isBuiltIn: false,
+            isPrimary: false,
+            backingScaleFactor: 1.0
+        )
+        let primaryHeight: CGFloat = 982
+        let ownPID: pid_t = 9999
+
+        // Normal maximized windows (below the 30 pt menu bar) must NOT hide the pill.
+        let normalDesktopWindows = [
+            OnScreenWindowInfo(ownerPID: 100, ownerName: "Window Server", layer: 24, alpha: 1.0, bounds: CGRect(x: 1512, y: -497, width: 1920, height: 30)),
+            OnScreenWindowInfo(ownerPID: 201, ownerName: "Google Chrome", layer: 0, alpha: 1.0, bounds: CGRect(x: 1512, y: -467, width: 1920, height: 1050)),
+            OnScreenWindowInfo(ownerPID: 202, ownerName: "Discord", layer: 0, alpha: 1.0, bounds: CGRect(x: 1512, y: -467, width: 1920, height: 1050)),
+            OnScreenWindowInfo(ownerPID: 203, ownerName: "IINA", layer: 0, alpha: 0.0, bounds: CGRect(x: 1512, y: -497, width: 1920, height: 1080)),
+        ]
+        XCTAssertFalse(
+            ScreenGeometryCalculator.isScreenInFullScreen(
+                screen: secondaryOffsetScreen,
+                primaryScreenHeight: primaryHeight,
+                windows: normalDesktopWindows,
+                ownPID: ownPID
+            ),
+            "Normal maximized windows and invisible alpha=0 helpers must not suppress the pill"
+        )
+
+        // Native full-screen IINA covering exact secondary screen bounds hides the pill.
+        let iinaNativeFullScreen = [
+            OnScreenWindowInfo(ownerPID: ownPID, ownerName: "Perch", layer: 27, alpha: 1.0, bounds: CGRect(x: 2254, y: -497, width: 436, height: 226)),
+            OnScreenWindowInfo(ownerPID: 203, ownerName: "IINA", layer: 0, alpha: 0.0, bounds: CGRect(x: 1512, y: -541, width: 1920, height: 44)),
+            OnScreenWindowInfo(ownerPID: 203, ownerName: "IINA", layer: 0, alpha: 1.0, bounds: CGRect(x: 1512, y: -497, width: 1920, height: 1080)),
+        ]
+        XCTAssertTrue(
+            ScreenGeometryCalculator.isScreenInFullScreen(
+                screen: secondaryOffsetScreen,
+                primaryScreenHeight: primaryHeight,
+                windows: iinaNativeFullScreen,
+                ownPID: ownPID
+            ),
+            "Native full-screen IINA on secondary notchless display must hide the pill"
+        )
+
+        // Legacy/presentation full-screen player (layer above normal, even while Menubar window remains in list) hides the pill.
+        let iinaLegacyFullScreen = [
+            OnScreenWindowInfo(ownerPID: 100, ownerName: "Window Server", layer: 24, alpha: 1.0, bounds: CGRect(x: 1512, y: -497, width: 1920, height: 30)),
+            OnScreenWindowInfo(ownerPID: 203, ownerName: "IINA", layer: 25, alpha: 1.0, bounds: CGRect(x: 1512, y: -497, width: 1920, height: 1080)),
+        ]
+        XCTAssertTrue(
+            ScreenGeometryCalculator.isScreenInFullScreen(
+                screen: secondaryOffsetScreen,
+                primaryScreenHeight: primaryHeight,
+                windows: iinaLegacyFullScreen,
+                ownPID: ownPID
+            ),
+            "Legacy or elevated-layer full-screen player must hide the pill even if Menubar window is still reported"
+        )
+
+        // Translucent overlay or system chrome windows must never trigger suppression.
+        let translucentAndChromeWindows = [
+            OnScreenWindowInfo(ownerPID: 301, ownerName: "Wallpaper", layer: 0, alpha: 1.0, bounds: CGRect(x: 1512, y: -497, width: 1920, height: 1080)),
+            OnScreenWindowInfo(ownerPID: 302, ownerName: "ScreenDimmer", layer: 20, alpha: 0.25, bounds: CGRect(x: 1512, y: -497, width: 1920, height: 1080)),
+        ]
+        XCTAssertFalse(
+            ScreenGeometryCalculator.isScreenInFullScreen(
+                screen: secondaryOffsetScreen,
+                primaryScreenHeight: primaryHeight,
+                windows: translucentAndChromeWindows,
+                ownPID: ownPID
+            )
+        )
+
+        // Built-in notched Retina display: regular desktop with maximized apps + visible Menubar must stay active.
+        let builtInRegularDesktop = [
+            OnScreenWindowInfo(ownerPID: 100, ownerName: "Window Server", layer: 24, alpha: 1.0, bounds: CGRect(x: 0, y: 0, width: 1512, height: 33)),
+            OnScreenWindowInfo(ownerPID: 204, ownerName: "Antigravity IDE", layer: 0, alpha: 1.0, bounds: CGRect(x: 0, y: 33, width: 1512, height: 949)),
+            OnScreenWindowInfo(ownerPID: 205, ownerName: "Acrobat", layer: 0, alpha: 1.0, bounds: CGRect(x: 0, y: 33, width: 1512, height: 949)),
+        ]
+        XCTAssertFalse(
+            ScreenGeometryCalculator.isScreenInFullScreen(
+                screen: notchedBuiltIn,
+                primaryScreenHeight: primaryHeight,
+                windows: builtInRegularDesktop,
+                ownPID: ownPID
+            ),
+            "Normal maximized windows below the menu bar on the built-in Retina display must NOT suppress Perch"
+        )
+
+        // Built-in notched display: full-bleed full-screen video (covering notch strip too) hides Perch & previews.
+        let builtInFullBleed = [
+            OnScreenWindowInfo(ownerPID: 203, ownerName: "IINA", layer: 0, alpha: 1.0, bounds: CGRect(x: 0, y: 0, width: 1512, height: 982)),
+        ]
+        XCTAssertTrue(
+            ScreenGeometryCalculator.isScreenInFullScreen(
+                screen: notchedBuiltIn,
+                primaryScreenHeight: primaryHeight,
+                windows: builtInFullBleed,
+                ownPID: ownPID
+            ),
+            "Full-bleed full-screen video on built-in Retina display must hide Perch and previews"
+        )
+
+        // Built-in notched display: below-the-notch native macOS full-screen Space (Menubar hidden) hides Perch & previews.
+        let builtInBelowNotchNativeFullScreen = [
+            OnScreenWindowInfo(ownerPID: 203, ownerName: "IINA", layer: 0, alpha: 1.0, bounds: CGRect(x: 0, y: 32, width: 1512, height: 950)),
+        ]
+        XCTAssertTrue(
+            ScreenGeometryCalculator.isScreenInFullScreen(
+                screen: notchedBuiltIn,
+                primaryScreenHeight: primaryHeight,
+                windows: builtInBelowNotchNativeFullScreen,
+                ownPID: ownPID
+            ),
+            "Below-the-notch native full-screen Space on built-in Retina display must hide Perch and previews"
+        )
+
+        // Built-in notched display with global auto-hide Menubar and multiple normal desktop windows must NOT hide Perch.
+        let builtInAutoHideMenuBarDesktop = [
+            OnScreenWindowInfo(ownerPID: 204, ownerName: "Antigravity IDE", layer: 0, alpha: 1.0, bounds: CGRect(x: 0, y: 32, width: 1512, height: 950)),
+            OnScreenWindowInfo(ownerPID: 205, ownerName: "Finder", layer: 0, alpha: 1.0, bounds: CGRect(x: 180, y: 100, width: 1100, height: 700)),
+        ]
+        XCTAssertFalse(
+            ScreenGeometryCalculator.isScreenInFullScreen(
+                screen: notchedBuiltIn,
+                primaryScreenHeight: primaryHeight,
+                windows: builtInAutoHideMenuBarDesktop,
+                ownPID: ownPID,
+                menuBarAlwaysAutoHidden: true
+            ),
+            "Regular desktop with global auto-hide menu bar and multiple apps must not falsely trigger full-screen suppression"
+        )
+    }
 }

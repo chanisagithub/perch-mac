@@ -149,8 +149,115 @@ struct IslandScreenLayout: Equatable, Sendable {
     }
 }
 
+/// Pure value representation of an on-screen Quartz window for deterministic full-screen detection & tests.
+struct OnScreenWindowInfo: Equatable, Sendable {
+    let ownerPID: pid_t
+    let ownerName: String
+    let layer: Int
+    let alpha: Double
+    let bounds: CGRect
+}
+
 /// Pure screen selection and geometry calculator.
 enum ScreenGeometryCalculator {
+    private static let systemChromeWindowOwners: Set<String> = [
+        "Dock",
+        "Window Server",
+        "Wallpaper",
+        "Control Center",
+        "Notification Center",
+        "SystemUIServer",
+        "Spotlight",
+        "WindowManager",
+        "ScreenSaverEngine",
+        "loginwindow",
+    ]
+
+    /// Pure full-screen detector for both notched built-in displays and notchless external displays.
+    /// - Detects full-bleed full-screen windows covering the entire display (`screenQuartzRect`, e.g.,
+    ///   native/legacy IINA, VLC, games, presentations) across normal, floating, and presentation layers.
+    /// - On notched displays (`safeAreaTop > 0.5`), also detects macOS's default below-the-notch native
+    ///   full-screen layout (`y ≈ safeAreaTop`, `height ≈ frame.height - safeAreaTop`) when the top
+    ///   `Window Server` menu bar window is absent (with an extra single-app guard if global menu bar
+    ///   auto-hide is enabled).
+    static func isScreenInFullScreen(
+        screen: ScreenDescriptor,
+        primaryScreenHeight: CGFloat,
+        windows: [OnScreenWindowInfo],
+        ownPID: pid_t,
+        menuBarAlwaysAutoHidden: Bool = false
+    ) -> Bool {
+        let screenQuartzRect = CGRect(
+            x: screen.frame.minX,
+            y: primaryScreenHeight - screen.frame.maxY,
+            width: screen.frame.width,
+            height: screen.frame.height
+        )
+        let mainMenuLayer = Int(CGWindowLevelForKey(.mainMenuWindow))
+        let maxEligibleLayer = Int(CGWindowLevelForKey(.screenSaverWindow))
+        let topStrip = CGRect(
+            x: screenQuartzRect.minX,
+            y: screenQuartzRect.minY,
+            width: screenQuartzRect.width,
+            height: max(36, screen.safeAreaTop + 4)
+        )
+
+        var menuBarWindowVisible = false
+        var hasBelowNotchFullScreenWindow = false
+        var normalAppPIDsOnScreen: Set<pid_t> = []
+
+        for window in windows {
+            if window.layer == mainMenuLayer,
+               window.alpha > 0.01,
+               window.bounds.height >= 18,
+               window.bounds.intersects(topStrip) {
+                menuBarWindowVisible = true
+                continue
+            }
+
+            guard window.ownerPID != ownPID else { continue }
+            guard window.alpha >= 0.9 else { continue }
+            guard window.layer >= 0 && window.layer <= maxEligibleLayer else { continue }
+            guard !systemChromeWindowOwners.contains(window.ownerName) else { continue }
+
+            let bounds = window.bounds
+            if window.layer == 0, bounds.intersects(screenQuartzRect), bounds.width >= 100, bounds.height >= 100 {
+                normalAppPIDsOnScreen.insert(window.ownerPID)
+            }
+
+            // 1. Full-bleed full-screen window covering the entire screen (notched or notchless).
+            if abs(bounds.minX - screenQuartzRect.minX) <= 2,
+               abs(bounds.minY - screenQuartzRect.minY) <= 2,
+               bounds.width >= screenQuartzRect.width - 2,
+               bounds.height >= screenQuartzRect.height - 2 {
+                return true
+            }
+
+            // 2. Notched display below-the-notch native full-screen window (macOS hides the Menubar
+            //    and sizes the full-screen Space window directly below `safeAreaTop`).
+            if screen.safeAreaTop > 0.5 {
+                let expectedTop = screenQuartzRect.minY + screen.safeAreaTop
+                let expectedHeight = screenQuartzRect.height - screen.safeAreaTop
+                if abs(bounds.minX - screenQuartzRect.minX) <= 2,
+                   bounds.minY >= expectedTop - 2,
+                   bounds.minY <= expectedTop + 3,
+                   bounds.width >= screenQuartzRect.width - 2,
+                   bounds.height >= expectedHeight - 3 {
+                    hasBelowNotchFullScreenWindow = true
+                }
+            }
+        }
+
+        if hasBelowNotchFullScreenWindow && !menuBarWindowVisible {
+            if menuBarAlwaysAutoHidden {
+                return normalAppPIDsOnScreen.count <= 1
+            }
+            return true
+        }
+
+        return false
+    }
+
     static let notchTopFlareCompact: CGFloat = 6
     static let fallbackCompactSize = CGSize(width: 148, height: 22)
     static let fallbackCompactTopInset: CGFloat = 2
@@ -344,7 +451,7 @@ final class ScreenGeometryMonitor {
         var onLayoutChanged: @MainActor (IslandScreenLayout?) -> Void
         var onSystemSleepChanged: @MainActor (Bool) -> Void
         var onScreenLockChanged: @MainActor (Bool) -> Void
-        var onFullScreenNotchlessChanged: @MainActor (Bool) -> Void
+        var onFullScreenChanged: @MainActor (Bool) -> Void
         var onReduceMotionChanged: @MainActor (Bool) -> Void
         var onReduceTransparencyChanged: @MainActor (Bool) -> Void
     }
@@ -354,9 +461,10 @@ final class ScreenGeometryMonitor {
     private var defaultTokens: [NSObjectProtocol] = []
     private var workspaceTokens: [NSObjectProtocol] = []
     private var distributedTokens: [NSObjectProtocol] = []
+    private var fullScreenFollowUpWorkItems: [DispatchWorkItem] = []
 
     private var lastLayout: IslandScreenLayout?
-    private var lastFullScreenNotchless: Bool = false
+    private var lastFullScreenSuppressed: Bool = false
     private var lastReduceMotion: Bool = false
     private var lastReduceTransparency: Bool = false
     private var isStarted: Bool = false
@@ -380,7 +488,10 @@ final class ScreenGeometryMonitor {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
-                Task { @MainActor in self?.refreshDisplayState(reason: "screenParameters") }
+                Task { @MainActor in
+                    self?.refreshDisplayState(reason: "screenParameters")
+                    self?.scheduleFullScreenFollowUpChecks(reason: "screenParameters")
+                }
             }
         )
 
@@ -425,12 +536,32 @@ final class ScreenGeometryMonitor {
         )
         workspaceTokens.append(
             wsCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.refreshDisplayState(reason: "activeSpaceChanged") }
+                Task { @MainActor in
+                    self?.refreshDisplayState(reason: "activeSpaceChanged")
+                    // Native macOS full-screen Space zoom animations take ~0.6–1.0s to settle;
+                    // bounded one-shot re-checks catch the settled full-screen window without polling.
+                    self?.scheduleFullScreenFollowUpChecks(reason: "activeSpaceChanged")
+                }
             }
         )
         workspaceTokens.append(
             wsCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.handleActiveApplicationChange() }
+            }
+        )
+        workspaceTokens.append(
+            wsCenter.addObserver(forName: NSWorkspace.didHideApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.handleNotchlessWindowLifecycleChange(reason: "appHidden") }
+            }
+        )
+        workspaceTokens.append(
+            wsCenter.addObserver(forName: NSWorkspace.didUnhideApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.handleNotchlessWindowLifecycleChange(reason: "appUnhidden") }
+            }
+        )
+        workspaceTokens.append(
+            wsCenter.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.handleNotchlessWindowLifecycleChange(reason: "appTerminated") }
             }
         )
         workspaceTokens.append(
@@ -478,6 +609,7 @@ final class ScreenGeometryMonitor {
     func stop() {
         guard isStarted else { return }
         isStarted = false
+        cancelFullScreenFollowUpChecks()
 
         let appCenter = NotificationCenter.default
         for token in defaultTokens { appCenter.removeObserver(token) }
@@ -490,6 +622,17 @@ final class ScreenGeometryMonitor {
         let distCenter = DistributedNotificationCenter.default()
         for token in distributedTokens { distCenter.removeObserver(token) }
         distributedTokens.removeAll()
+    }
+
+    /// Triggered by `AppCoordinator` when media playback starts, pauses, or switches player app,
+    /// catching video players (e.g. IINA, VLC, browser video) that enter legacy/borderless full-screen
+    /// without firing an app activation or Space transition notification.
+    func notifyMediaActivityChanged() {
+        guard isStarted, settings.hideInFullScreenOnNotchless else {
+            return
+        }
+        refreshDisplayState(reason: "mediaActivity")
+        scheduleFullScreenFollowUpChecks(reason: "mediaActivity")
     }
 
     func refreshDisplayState(reason: String) {
@@ -508,7 +651,8 @@ final class ScreenGeometryMonitor {
                 lastLayout = nil
                 callbacks.onLayoutChanged(nil)
             }
-            updateFullScreenNotchless(false)
+            cancelFullScreenFollowUpChecks()
+            updateFullScreenSuppressed(false)
             return
         }
 
@@ -521,15 +665,52 @@ final class ScreenGeometryMonitor {
             callbacks.onLayoutChanged(layout)
         }
 
-        let shouldSuppressFullScreen = evaluateFullScreenNotchless(for: selected, primaryScreen: descriptors.first)
-        updateFullScreenNotchless(shouldSuppressFullScreen)
+        if !settings.hideInFullScreenOnNotchless {
+            cancelFullScreenFollowUpChecks()
+        }
+
+        let shouldSuppressFullScreen = evaluateFullScreen(for: selected, primaryScreen: descriptors.first)
+        updateFullScreenSuppressed(shouldSuppressFullScreen)
     }
 
     private func handleActiveApplicationChange() {
-        guard settings.displayPreference == .activeDisplay || (lastLayout?.hasNotch == false && settings.hideInFullScreenOnNotchless) else {
+        guard settings.displayPreference == .activeDisplay || settings.hideInFullScreenOnNotchless else {
             return
         }
         refreshDisplayState(reason: "appActivated")
+        scheduleFullScreenFollowUpChecks(reason: "appActivated")
+    }
+
+    private func handleNotchlessWindowLifecycleChange(reason: String) {
+        guard settings.hideInFullScreenOnNotchless else {
+            return
+        }
+        refreshDisplayState(reason: reason)
+        scheduleFullScreenFollowUpChecks(reason: reason)
+    }
+
+    private func scheduleFullScreenFollowUpChecks(reason: String) {
+        cancelFullScreenFollowUpChecks()
+        guard isStarted, settings.hideInFullScreenOnNotchless else {
+            return
+        }
+
+        let delays: [TimeInterval] = [0.35, 0.90, 1.60]
+        for delay in delays {
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.isStarted, self.settings.hideInFullScreenOnNotchless else { return }
+                self.refreshDisplayState(reason: "\(reason).settle")
+            }
+            fullScreenFollowUpWorkItems.append(work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        }
+    }
+
+    private func cancelFullScreenFollowUpChecks() {
+        for item in fullScreenFollowUpWorkItems {
+            item.cancel()
+        }
+        fullScreenFollowUpWorkItems.removeAll()
     }
 
     private func refreshAccessibilityDisplayOptions() {
@@ -546,20 +727,14 @@ final class ScreenGeometryMonitor {
         }
     }
 
-    private func updateFullScreenNotchless(_ suppressed: Bool) {
-        guard suppressed != lastFullScreenNotchless else { return }
-        lastFullScreenNotchless = suppressed
-        callbacks.onFullScreenNotchlessChanged(suppressed)
+    private func updateFullScreenSuppressed(_ suppressed: Bool) {
+        guard suppressed != lastFullScreenSuppressed else { return }
+        lastFullScreenSuppressed = suppressed
+        callbacks.onFullScreenChanged(suppressed)
     }
 
-    private func evaluateFullScreenNotchless(for screen: ScreenDescriptor, primaryScreen: ScreenDescriptor?) -> Bool {
-        guard screen.safeAreaTop <= 0.5, settings.hideInFullScreenOnNotchless else {
-            return false
-        }
-
-        // Fast path: if macOS reserves menu bar height on this screen, it is not in native full-screen.
-        let menuBarDelta = screen.frame.maxY - screen.visibleFrame.maxY
-        if menuBarDelta >= 18 {
+    private func evaluateFullScreen(for screen: ScreenDescriptor, primaryScreen: ScreenDescriptor?) -> Bool {
+        guard settings.hideInFullScreenOnNotchless else {
             return false
         }
 
@@ -569,16 +744,10 @@ final class ScreenGeometryMonitor {
             return false
         }
 
-        let screenQuartzRect = CGRect(
-            x: screen.frame.minX,
-            y: primaryHeight - screen.frame.maxY,
-            width: screen.frame.width,
-            height: screen.frame.height
-        )
         let ownPID = ProcessInfo.processInfo.processIdentifier
-
-        var menuBarWindowVisible = false
-        var fullScreenContentWindowVisible = false
+        let menuBarAlwaysAutoHidden = UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)?["_HIHideMenuBar"] as? Bool ?? false
+        var windows: [OnScreenWindowInfo] = []
+        windows.reserveCapacity(windowList.count)
 
         for info in windowList {
             guard let layer = info[kCGWindowLayer as String] as? Int,
@@ -586,29 +755,24 @@ final class ScreenGeometryMonitor {
                   let bounds = CGRect(dictionaryRepresentation: boundsDict) else {
                 continue
             }
-
-            if layer == Int(CGWindowLevelForKey(.mainMenuWindow)) {
-                if bounds.intersects(CGRect(x: screenQuartzRect.minX, y: screenQuartzRect.minY, width: screenQuartzRect.width, height: 32)) {
-                    menuBarWindowVisible = true
-                }
-                continue
-            }
-
-            guard layer == 0 else { continue }
-            if let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid == ownPID { continue }
-            if let owner = info[kCGWindowOwnerName as String] as? String,
-               owner == "Dock" || owner == "Window Server" || owner == "Wallpaper" {
-                continue
-            }
-
-            if abs(bounds.minX - screenQuartzRect.minX) <= 2,
-               abs(bounds.minY - screenQuartzRect.minY) <= 2,
-               bounds.width >= screenQuartzRect.width - 2,
-               bounds.height >= screenQuartzRect.height - 2 {
-                fullScreenContentWindowVisible = true
-            }
+            let pid = (info[kCGWindowOwnerPID as String] as? pid_t) ?? -1
+            let owner = (info[kCGWindowOwnerName as String] as? String) ?? ""
+            let alpha = (info[kCGWindowAlpha as String] as? Double) ?? 1.0
+            windows.append(OnScreenWindowInfo(
+                ownerPID: pid,
+                ownerName: owner,
+                layer: layer,
+                alpha: alpha,
+                bounds: bounds
+            ))
         }
 
-        return fullScreenContentWindowVisible && !menuBarWindowVisible
+        return ScreenGeometryCalculator.isScreenInFullScreen(
+            screen: screen,
+            primaryScreenHeight: primaryHeight,
+            windows: windows,
+            ownPID: ownPID,
+            menuBarAlwaysAutoHidden: menuBarAlwaysAutoHidden
+        )
     }
 }

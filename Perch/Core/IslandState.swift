@@ -13,7 +13,7 @@ enum IslandSuppressionReason: String, Hashable, Sendable {
     case userHidden
     case systemAsleep
     case screenLocked
-    case fullScreenNotchless
+    case fullScreenApp
     case noScreen
 }
 
