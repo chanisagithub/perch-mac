@@ -14,6 +14,10 @@ struct AppColorPalette: Equatable, Sendable {
         Color(red: red, green: green, blue: blue)
     }
 
+    var rgbTriple: AppIconColorExtractor.RGBTriple {
+        AppIconColorExtractor.RGBTriple(red: red, green: green, blue: blue)
+    }
+
     var buttonForeground: Color {
         usesDarkButtonForeground ? Color.black : Color.white
     }

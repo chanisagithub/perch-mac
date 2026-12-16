@@ -9,6 +9,22 @@ struct NowPlayingViewState {
     let artwork: NSImage?
     let appIcon: NSImage?
     let displayedElapsed: TimeInterval
+    /// Vibrant dominant color extracted once per track from `artwork`, used to tint the iOS-style waveform.
+    let artworkAccent: AppIconColorExtractor.RGBTriple?
+
+    init(
+        track: NowPlayingTrack,
+        artwork: NSImage?,
+        appIcon: NSImage?,
+        displayedElapsed: TimeInterval,
+        artworkAccent: AppIconColorExtractor.RGBTriple? = nil
+    ) {
+        self.track = track
+        self.artwork = artwork
+        self.appIcon = appIcon
+        self.displayedElapsed = displayedElapsed
+        self.artworkAccent = artworkAccent
+    }
 
     var progress: Double {
         guard track.duration > 0 else { return 0 }
@@ -46,6 +62,7 @@ final class NowPlayingModule: IslandModule {
     private var publishAction: (@MainActor (ModuleAction) -> Void)?
     private var currentTrack: NowPlayingTrack?
     private var currentArtwork: NSImage?
+    private var currentArtworkAccent: AppIconColorExtractor.RGBTriple?
     private var currentAppIconBundleID: String?
     private var currentAppIcon: NSImage?
     private var appIconTask: Task<Void, Never>?
@@ -113,6 +130,7 @@ final class NowPlayingModule: IslandModule {
 
         currentTrack = nil
         currentArtwork = nil
+        currentArtworkAccent = nil
         currentAppIconBundleID = nil
         currentAppIcon = nil
         lastAnnouncedTrackID = nil
@@ -142,7 +160,8 @@ final class NowPlayingModule: IslandModule {
                 track: track,
                 artwork: currentArtwork,
                 appIcon: currentAppIcon,
-                displayedElapsed: clamped
+                displayedElapsed: clamped,
+                artworkAccent: currentArtworkAccent
             ))
         }
 
@@ -166,6 +185,7 @@ final class NowPlayingModule: IslandModule {
             let hadTrack = currentTrack != nil
             currentTrack = nil
             currentArtwork = nil
+            currentArtworkAccent = nil
             currentAppIconBundleID = nil
             currentAppIcon = nil
             lastAnnouncedTrackID = nil
@@ -293,11 +313,14 @@ final class NowPlayingModule: IslandModule {
                     cgImage: cgImage,
                     size: NSSize(width: cgImage.width, height: cgImage.height)
                 )
+                currentArtworkAccent = AppIconColorExtractor.extractDominantColor(from: cgImage)
             } else {
                 currentArtwork = nil
+                currentArtworkAccent = nil
             }
         } else if isNewTrack, track.artworkKey == nil {
             currentArtwork = nil
+            currentArtworkAccent = nil
         }
 
         emitCurrentViewState(now: Date())
@@ -335,7 +358,8 @@ final class NowPlayingModule: IslandModule {
             track: track,
             artwork: currentArtwork,
             appIcon: currentAppIcon,
-            displayedElapsed: elapsed
+            displayedElapsed: elapsed,
+            artworkAccent: currentArtworkAccent
         ))
     }
 

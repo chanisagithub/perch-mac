@@ -65,6 +65,20 @@ struct ExpandedContentView: View {
         }
     }
 
+    private var waveformAccentRGB: AppIconColorExtractor.RGBTriple {
+        if matchActiveAppAppearance, let artworkRGB = nowPlaying?.artworkAccent {
+            return artworkRGB
+        }
+        return appPalette.rgbTriple
+    }
+
+    private var isNowPlayingActive: Bool {
+        if case .nowPlaying = snapshot.activeEvent?.kind, nowPlaying != nil {
+            return true
+        }
+        return false
+    }
+
     private var headerRow: some View {
         let primaryGlowAccent: Color? = (snapshot.activeEvent == nil)
             ? notificationGlow?.primary?.color.swiftUIColor
@@ -79,18 +93,30 @@ struct ExpandedContentView: View {
                 headerLeadingIcon
 
                 if let badge = headerBadgeText {
-                    Text(badge)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(usesCustomAppAccent ? resolvedHeaderAccent : IslandTheme.secondaryText)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .perchGlassPill(
-                            usesLiquidGlass: usesLiquidGlass,
-                            tint: usesCustomAppAccent ? resolvedHeaderAccent.opacity(0.24) : nil,
-                            fallbackFill: usesCustomAppAccent ? resolvedHeaderAccent.opacity(0.16) : IslandTheme.surfaceCard
-                        )
+                    HStack(spacing: 5) {
+                        Text(badge)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(usesCustomAppAccent ? resolvedHeaderAccent : IslandTheme.secondaryText)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+
+                        if isNowPlayingActive, let media = nowPlaying {
+                            DynamicIslandWaveformView(
+                                isPlaying: media.track.isPlaying,
+                                accentRGB: waveformAccentRGB,
+                                preset: .expandedHeader,
+                                reduceMotion: reduceMotion,
+                                isSuppressed: snapshot.isSuppressed
+                            )
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .perchGlassPill(
+                        usesLiquidGlass: usesLiquidGlass,
+                        tint: usesCustomAppAccent ? resolvedHeaderAccent.opacity(0.24) : nil,
+                        fallbackFill: usesCustomAppAccent ? resolvedHeaderAccent.opacity(0.16) : IslandTheme.surfaceCard
+                    )
                 }
 
                 Spacer(minLength: 6)
@@ -180,6 +206,7 @@ struct ExpandedContentView: View {
             Image(systemName: battery.symbolName)
                 .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(tint)
+                .contentTransition(.symbolEffect(.replace))
             Text("\(battery.percentage)%")
                 .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                 .foregroundStyle(IslandTheme.secondaryText)
@@ -514,10 +541,13 @@ struct ExpandedContentView: View {
 
     private func agentSessionRow(_ session: AgentSession) -> some View {
         let color = IslandTheme.accentColor(for: session.status)
+        let shouldPulse = !reduceMotion && !snapshot.isSuppressed && (session.status == .working || session.status == .needsInput)
 
         return HStack(spacing: 8) {
-            Circle()
-                .fill(color)
+            Image(systemName: "circle.fill")
+                .font(.system(size: 7))
+                .foregroundStyle(color)
+                .symbolEffect(.pulse, options: .repeating, isActive: shouldPulse)
                 .frame(width: 7, height: 7)
 
             Text(session.projectName)
@@ -607,6 +637,8 @@ struct ExpandedContentView: View {
             ? AppAppearanceResolver.palette(forBundleIdentifier: track.bundleIdentifier)
             : .perchDefault
         let cardAccent: Color? = (matchActiveAppAppearance && palette != .perchDefault) ? palette.accent : nil
+        let artworkGlowRGB = matchActiveAppAppearance ? (media.artworkAccent ?? palette.rgbTriple) : palette.rgbTriple
+        let artworkGlowColor = Color(red: artworkGlowRGB.red, green: artworkGlowRGB.green, blue: artworkGlowRGB.blue)
 
         return VStack(spacing: 8) {
             HStack(spacing: 12) {
@@ -618,33 +650,57 @@ struct ExpandedContentView: View {
                     usesLiquidGlass: usesLiquidGlass
                 )
                 .id(track.trackID)
-                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.92)))
-                .animation(reduceMotion ? .none : .smooth(duration: 0.28), value: track.trackID)
+                .scaleEffect((!reduceMotion && !track.isPlaying) ? 0.90 : 1.0)
+                .shadow(
+                    color: artworkGlowColor.opacity(track.isPlaying ? 0.30 : 0.0),
+                    radius: track.isPlaying ? 10 : 2,
+                    x: 0,
+                    y: track.isPlaying ? 4 : 1
+                )
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.90)))
+                .animation(reduceMotion ? .none : .spring(response: 0.42, dampingFraction: 0.72), value: track.isPlaying)
+                .animation(reduceMotion ? .none : .spring(response: 0.34, dampingFraction: 0.80), value: track.trackID)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(track.title)
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(IslandTheme.primaryText)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-
-                    if !track.subtitle.isEmpty {
-                        Text(track.subtitle)
-                            .font(.system(size: 11.5, weight: .regular))
-                            .foregroundStyle(IslandTheme.secondaryText)
+                ZStack(alignment: .leading) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(track.title)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(IslandTheme.primaryText)
                             .lineLimit(1)
                             .truncationMode(.tail)
+
+                        if !track.subtitle.isEmpty {
+                            Text(track.subtitle)
+                                .font(.system(size: 11.5, weight: .regular))
+                                .foregroundStyle(IslandTheme.secondaryText)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
                     }
+                    .id(track.trackID)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(
+                        reduceMotion
+                            ? .opacity
+                            : .asymmetric(
+                                insertion: .opacity.combined(with: .offset(y: 4)),
+                                removal: .opacity.combined(with: .offset(y: -4))
+                            )
+                    )
                 }
+                .clipped()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .animation(reduceMotion ? .none : .easeOut(duration: 0.22), value: track.trackID)
+                .animation(reduceMotion ? .none : .spring(response: 0.32, dampingFraction: 0.84), value: track.trackID)
 
                 GlassEffectContainer(spacing: 6) {
                     HStack(spacing: 5) {
-                        mediaTransportButton(
+                        MediaTransportButton(
                             systemName: "backward.fill",
                             size: 12,
+                            nudgeX: -2.0,
                             enabled: track.canPrevious,
+                            usesLiquidGlass: usesLiquidGlass,
+                            reduceMotion: reduceMotion,
                             helpText: "Previous Track"
                         ) {
                             onMediaCommand(.previousTrack)
@@ -656,7 +712,7 @@ struct ExpandedContentView: View {
                             Image(systemName: track.isPlaying ? "pause.fill" : "play.fill")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(palette.buttonForeground)
-                                .contentTransition(.symbolEffect(.replace))
+                                .contentTransition(.symbolEffect(.replace.downUp.byLayer))
                                 .frame(width: 32, height: 32)
                                 .perchGlassCircleButton(
                                     usesLiquidGlass: usesLiquidGlass,
@@ -670,10 +726,13 @@ struct ExpandedContentView: View {
                         .opacity(track.canPlayPause ? 1.0 : 0.4)
                         .help(track.isPlaying ? "Pause" : "Play")
 
-                        mediaTransportButton(
+                        MediaTransportButton(
                             systemName: "forward.fill",
                             size: 12,
+                            nudgeX: 2.0,
                             enabled: track.canNext,
+                            usesLiquidGlass: usesLiquidGlass,
+                            reduceMotion: reduceMotion,
                             helpText: "Next Track"
                         ) {
                             onMediaCommand(.nextTrack)
@@ -707,40 +766,24 @@ struct ExpandedContentView: View {
                             reduceMotion
                                 ? .opacity
                                 : .asymmetric(
-                                    insertion: .opacity.combined(with: .offset(y: 6)),
-                                    removal: .opacity.combined(with: .offset(y: -6))
+                                    insertion: .opacity
+                                        .combined(with: .offset(y: 7))
+                                        .combined(with: .scale(scale: 0.97, anchor: .leading)),
+                                    removal: .opacity
+                                        .combined(with: .offset(y: -7))
+                                        .combined(with: .scale(scale: 0.97, anchor: .leading))
                                 )
                         )
                 }
                 .clipped()
                 .padding(.top, 1)
-                .animation(reduceMotion ? .none : .easeOut(duration: 0.24), value: activeLyric.current.time)
+                .animation(reduceMotion ? .none : .spring(response: 0.36, dampingFraction: 0.84), value: activeLyric.current.time)
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .perchGlassCard(usesLiquidGlass: usesLiquidGlass, accent: cardAccent, cornerRadius: 14)
-    }
-
-    private func mediaTransportButton(
-        systemName: String,
-        size: CGFloat,
-        enabled: Bool,
-        helpText: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: size, weight: .semibold))
-                .foregroundStyle(IslandTheme.primaryText)
-                .frame(width: 28, height: 28)
-                .perchGlassCircleButton(usesLiquidGlass: usesLiquidGlass)
-        }
-        .buttonStyle(PerchInteractiveButtonStyle(reduceMotion: reduceMotion))
-        .disabled(!enabled)
-        .opacity(enabled ? 1.0 : 0.35)
-        .help(helpText)
     }
 
     // MARK: - Power & Volume Cards
@@ -760,6 +803,8 @@ struct ExpandedContentView: View {
                 Image(systemName: isCharging ? "bolt.fill" : "battery.50percent")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(accent)
+                    .contentTransition(.symbolEffect(.replace))
+                    .symbolEffect(.bounce, value: reduceMotion ? false : isCharging)
                     .frame(width: 36, height: 36)
                     .background(accent.opacity(usesLiquidGlass ? 0.22 : 0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay {
@@ -813,6 +858,7 @@ struct ExpandedContentView: View {
                 Image(systemName: vol.symbolName)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(fill)
+                    .contentTransition(.symbolEffect(.replace))
                     .frame(width: 36, height: 36)
                     .background(fill.opacity(usesLiquidGlass ? 0.22 : 0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay {
@@ -983,7 +1029,50 @@ struct ExpandedContentView: View {
     }
 }
 
-/// Interactive progress scrubber shown only inside the expanded Now Playing card.
+/// Previous/Next transport button with native iOS symbol bounce and subtle directional nudge.
+private struct MediaTransportButton: View {
+    let systemName: String
+    let size: CGFloat
+    let nudgeX: CGFloat
+    let enabled: Bool
+    let usesLiquidGlass: Bool
+    let reduceMotion: Bool
+    let helpText: String
+    let action: () -> Void
+
+    @State private var tapCount: Int = 0
+    @State private var isNudging: Bool = false
+
+    var body: some View {
+        Button {
+            if !reduceMotion {
+                tapCount += 1
+                isNudging = true
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(140))
+                    isNudging = false
+                }
+            }
+            action()
+        } label: {
+            Image(systemName: systemName)
+                .font(.system(size: size, weight: .semibold))
+                .foregroundStyle(IslandTheme.primaryText)
+                .symbolEffect(.bounce.byLayer, value: tapCount)
+                .offset(x: isNudging ? nudgeX : 0)
+                .animation(reduceMotion ? .none : .spring(response: 0.24, dampingFraction: 0.65), value: isNudging)
+                .frame(width: 28, height: 28)
+                .perchGlassCircleButton(usesLiquidGlass: usesLiquidGlass)
+        }
+        .buttonStyle(PerchInteractiveButtonStyle(reduceMotion: reduceMotion))
+        .disabled(!enabled)
+        .opacity(enabled ? 1.0 : 0.35)
+        .help(helpText)
+    }
+}
+
+/// Interactive iOS Dynamic Island progress scrubber shown only inside the expanded Now Playing card.
+/// Expands cleanly on pointer hover or scrub drag with spring physics (zero idle timers).
 private struct MediaProgressBar: View {
     let elapsed: TimeInterval
     let duration: TimeInterval
@@ -994,6 +1083,15 @@ private struct MediaProgressBar: View {
     let onSeek: (TimeInterval) -> Void
 
     @State private var dragProgress: Double?
+    @State private var isHovering: Bool = false
+
+    private var isInteracting: Bool {
+        canSeek && duration > 0 && (isHovering || dragProgress != nil)
+    }
+
+    private var trackHeight: CGFloat {
+        isInteracting ? 7.0 : 4.0
+    }
 
     private var effectiveProgress: Double {
         if let dragProgress { return dragProgress }
@@ -1012,7 +1110,7 @@ private struct MediaProgressBar: View {
         HStack(spacing: 8) {
             Text(MediaTimeFormatter.format(displayedSeconds))
                 .font(.system(size: 10, weight: .medium, design: .monospaced))
-                .foregroundStyle(IslandTheme.secondaryText)
+                .foregroundStyle(dragProgress != nil ? IslandTheme.primaryText : IslandTheme.secondaryText)
                 .contentTransition(.numericText())
                 .frame(width: 34, alignment: .leading)
 
@@ -1022,38 +1120,51 @@ private struct MediaProgressBar: View {
 
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(Color.white.opacity(usesLiquidGlass ? 0.13 : 0.14))
-                        .frame(height: 4.5)
+                        .fill(Color.white.opacity(usesLiquidGlass ? (isInteracting ? 0.18 : 0.13) : (isInteracting ? 0.20 : 0.14)))
+                        .frame(height: trackHeight)
                         .overlay {
                             if usesLiquidGlass {
                                 Capsule()
-                                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.45)
+                                    .strokeBorder(Color.white.opacity(isInteracting ? 0.22 : 0.14), lineWidth: 0.45)
                             }
                         }
 
                     Capsule()
                         .fill(accentColor)
-                        .frame(width: fillWidth, height: 4.5)
+                        .frame(width: fillWidth, height: trackHeight)
                         .overlay {
                             if usesLiquidGlass && fillWidth > 2 {
                                 Capsule()
                                     .fill(
                                         LinearGradient(
-                                            colors: [Color.white.opacity(0.35), Color.clear],
+                                            colors: [Color.white.opacity(isInteracting ? 0.42 : 0.35), Color.clear],
                                             startPoint: .top,
                                             endPoint: .bottom
                                         )
                                     )
-                                    .frame(width: fillWidth, height: 4.5)
+                                    .frame(width: fillWidth, height: trackHeight)
                             }
                         }
+                        .shadow(
+                            color: isInteracting ? accentColor.opacity(0.35) : .clear,
+                            radius: isInteracting ? 4 : 0,
+                            x: 0,
+                            y: 0
+                        )
                 }
                 .animation(
                     (reduceMotion || dragProgress != nil) ? .none : .linear(duration: 0.25),
                     value: effectiveProgress
                 )
+                .animation(
+                    reduceMotion ? .none : .spring(response: 0.24, dampingFraction: 0.76),
+                    value: isInteracting
+                )
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
+                .onHover { hovering in
+                    isHovering = hovering
+                }
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { value in
@@ -1075,8 +1186,9 @@ private struct MediaProgressBar: View {
 
             Text(duration > 0 ? MediaTimeFormatter.format(duration) : "--:--")
                 .font(.system(size: 10, weight: .medium, design: .monospaced))
-                .foregroundStyle(IslandTheme.tertiaryText)
+                .foregroundStyle(isInteracting ? IslandTheme.secondaryText : IslandTheme.tertiaryText)
                 .frame(width: 34, alignment: .trailing)
         }
+        .animation(reduceMotion ? .none : .easeOut(duration: 0.16), value: isInteracting)
     }
 }

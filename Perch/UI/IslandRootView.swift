@@ -71,9 +71,7 @@ struct IslandRootView: View {
         hasActiveEvent: Bool,
         hideVisualIdlePill: Bool
     ) -> some View {
-        let contentTransition: AnyTransition = model.reduceMotion
-            ? .opacity
-            : .opacity.combined(with: .scale(scale: 0.94, anchor: .top))
+        let morphTransition = DynamicIslandMorphTransition(reduceMotion: model.reduceMotion)
 
         let content = ZStack {
             switch presentation {
@@ -86,10 +84,13 @@ struct IslandRootView: View {
                     nowPlaying: model.nowPlaying,
                     agentSessions: model.agentSessions,
                     appPalette: model.activeAppPalette,
+                    matchActiveAppAppearance: model.matchActiveAppAppearance,
                     usesLiquidGlass: model.usesLiquidGlass,
-                    showIdlePillOnNotchless: model.showIdlePillOnNotchless
+                    showIdlePillOnNotchless: model.showIdlePillOnNotchless,
+                    reduceMotion: model.reduceMotion,
+                    isSuppressed: model.snapshot.isSuppressed
                 )
-                .transition(.opacity)
+                .transition(DynamicIslandMorphTransition(reduceMotion: model.reduceMotion, scale: 0.96, blurRadius: 2.0))
             case .peek:
                 PeekContentView(
                     layout: layout,
@@ -97,10 +98,12 @@ struct IslandRootView: View {
                     nowPlaying: model.nowPlaying,
                     volume: model.volume,
                     appPalette: model.activeAppPalette,
+                    matchActiveAppAppearance: model.matchActiveAppAppearance,
                     usesLiquidGlass: model.usesLiquidGlass,
-                    reduceMotion: model.reduceMotion
+                    reduceMotion: model.reduceMotion,
+                    isSuppressed: model.snapshot.isSuppressed
                 )
-                .transition(contentTransition)
+                .transition(morphTransition)
             case .expanded:
                 ExpandedContentView(
                     layout: layout,
@@ -128,7 +131,7 @@ struct IslandRootView: View {
                     onDismissNotificationGlow: { bundleID in model.onDismissNotificationGlow?(bundleID) },
                     onClearAllNotificationGlows: { model.onClearAllNotificationGlows?() }
                 )
-                .transition(contentTransition)
+                .transition(morphTransition)
             }
         }
 

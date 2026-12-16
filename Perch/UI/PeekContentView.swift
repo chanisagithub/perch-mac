@@ -7,8 +7,10 @@ struct PeekContentView: View {
     let nowPlaying: NowPlayingViewState?
     let volume: VolumeSnapshot?
     let appPalette: AppColorPalette
+    var matchActiveAppAppearance: Bool = true
     let usesLiquidGlass: Bool
     var reduceMotion: Bool = false
+    var isSuppressed: Bool = false
 
     private var isNowPlayingPeek: Bool {
         if case .nowPlaying = event?.kind, nowPlaying != nil { return true }
@@ -17,6 +19,13 @@ struct PeekContentView: View {
 
     private var isVolumePeek: Bool {
         event?.id == PowerDevicesModule.volumeEventID && volume != nil
+    }
+
+    private var waveformAccentRGB: AppIconColorExtractor.RGBTriple {
+        if matchActiveAppAppearance, let artworkRGB = nowPlaying?.artworkAccent {
+            return artworkRGB
+        }
+        return appPalette.rgbTriple
     }
 
     var body: some View {
@@ -35,10 +44,14 @@ struct PeekContentView: View {
                             placeholderAccent: appPalette.accent,
                             usesLiquidGlass: usesLiquidGlass
                         )
+                        .id(media.track.trackID)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.88)))
+                        .animation(reduceMotion ? .none : .spring(response: 0.34, dampingFraction: 0.80), value: media.track.trackID)
                     } else {
                         Image(systemName: event?.kind.symbolName ?? "bird")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(accent)
+                            .contentTransition(.symbolEffect(.replace))
                     }
 
                     Text(event?.kind.primaryLabel ?? "")
@@ -76,9 +89,19 @@ struct PeekContentView: View {
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                         }
-                        Circle()
-                            .fill(accent)
-                            .frame(width: 6, height: 6)
+                        if isNowPlayingPeek, let media = nowPlaying {
+                            DynamicIslandWaveformView(
+                                isPlaying: media.track.isPlaying,
+                                accentRGB: waveformAccentRGB,
+                                preset: .peek,
+                                reduceMotion: reduceMotion,
+                                isSuppressed: isSuppressed
+                            )
+                        } else {
+                            Circle()
+                                .fill(accent)
+                                .frame(width: 6, height: 6)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
@@ -95,11 +118,15 @@ struct PeekContentView: View {
                         placeholderAccent: appPalette.accent,
                         usesLiquidGlass: usesLiquidGlass
                     )
+                    .id(media.track.trackID)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.88)))
+                    .animation(reduceMotion ? .none : .spring(response: 0.34, dampingFraction: 0.80), value: media.track.trackID)
                 } else {
                     let badgeShape = RoundedRectangle(cornerRadius: 7, style: .continuous)
                     Image(systemName: event?.kind.symbolName ?? "bird")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(accent)
+                        .contentTransition(.symbolEffect(.replace))
                         .frame(width: 24, height: 24)
                         .background(accent.opacity(usesLiquidGlass ? 0.22 : 0.16), in: badgeShape)
                         .overlay {
@@ -145,9 +172,19 @@ struct PeekContentView: View {
 
                     Spacer(minLength: 4)
 
-                    Circle()
-                        .fill(accent)
-                        .frame(width: 6, height: 6)
+                    if isNowPlayingPeek, let media = nowPlaying {
+                        DynamicIslandWaveformView(
+                            isPlaying: media.track.isPlaying,
+                            accentRGB: waveformAccentRGB,
+                            preset: .peek,
+                            reduceMotion: reduceMotion,
+                            isSuppressed: isSuppressed
+                        )
+                    } else {
+                        Circle()
+                            .fill(accent)
+                            .frame(width: 6, height: 6)
+                    }
                 }
             }
             .padding(.horizontal, 10)
@@ -206,7 +243,10 @@ struct MiniLevelBar: View {
                         }
                     }
             }
-            .animation(reduceMotion ? .none : .easeOut(duration: 0.16), value: clamped)
+            .animation(
+                reduceMotion ? .none : .spring(response: 0.24, dampingFraction: 0.82),
+                value: clamped
+            )
         }
     }
 }

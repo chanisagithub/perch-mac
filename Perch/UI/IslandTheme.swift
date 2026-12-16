@@ -331,7 +331,7 @@ extension View {
     }
 }
 
-/// Shared spring motion curves for island presentation transitions.
+/// Shared iOS Dynamic Island spring motion curves for island presentation transitions.
 enum IslandMotion {
     static func transitionAnimation(
         for presentation: IslandPresentationState,
@@ -342,12 +342,30 @@ enum IslandMotion {
         }
         switch presentation {
         case .expanded:
-            return .spring(response: 0.38, dampingFraction: 0.78, blendDuration: 0.08)
+            return .spring(response: 0.40, dampingFraction: 0.76, blendDuration: 0.08)
         case .peek:
-            return .spring(response: 0.34, dampingFraction: 0.80, blendDuration: 0.06)
+            return .spring(response: 0.35, dampingFraction: 0.79, blendDuration: 0.06)
         case .compact, .hidden:
             return .spring(response: 0.30, dampingFraction: 0.86, blendDuration: 0.06)
         }
+    }
+}
+
+/// Authentic iOS Dynamic Island optical content morph: softly blurs and scales content
+/// toward the top bezel during compact ↔ peek ↔ expanded transitions, settling to zero
+/// blur at rest (zero ongoing cost). Collapses to a crisp opacity fade when Reduce Motion is active.
+struct DynamicIslandMorphTransition: Transition {
+    let reduceMotion: Bool
+    var anchor: UnitPoint = .top
+    var scale: CGFloat = 0.92
+    var blurRadius: CGFloat = 3.5
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        let isIdentity = phase.isIdentity
+        content
+            .opacity(isIdentity ? 1.0 : 0.0)
+            .scaleEffect(isIdentity || reduceMotion ? 1.0 : scale, anchor: anchor)
+            .blur(radius: isIdentity || reduceMotion ? 0.0 : blurRadius)
     }
 }
 
