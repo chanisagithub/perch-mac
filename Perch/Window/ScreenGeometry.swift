@@ -233,16 +233,16 @@ enum ScreenGeometryCalculator {
                 return true
             }
 
-            // 2. Notched display below-the-notch native full-screen window (macOS hides the Menubar
-            //    and sizes the full-screen Space window directly below `safeAreaTop`).
+            // 2. Notched display below-the-notch native/compat full-screen window (macOS hides the
+            //    Menubar and sizes the window below `safeAreaTop` — 32..38 pt including 16:10 compat mode).
             if screen.safeAreaTop > 0.5 {
                 let expectedTop = screenQuartzRect.minY + screen.safeAreaTop
                 let expectedHeight = screenQuartzRect.height - screen.safeAreaTop
                 if abs(bounds.minX - screenQuartzRect.minX) <= 2,
                    bounds.minY >= expectedTop - 2,
-                   bounds.minY <= expectedTop + 3,
+                   bounds.minY <= expectedTop + 8,
                    bounds.width >= screenQuartzRect.width - 2,
-                   bounds.height >= expectedHeight - 3 {
+                   bounds.height >= expectedHeight - 8 {
                     hasBelowNotchFullScreenWindow = true
                 }
             }
@@ -730,6 +730,9 @@ final class ScreenGeometryMonitor {
     private func updateFullScreenSuppressed(_ suppressed: Bool) {
         guard suppressed != lastFullScreenSuppressed else { return }
         lastFullScreenSuppressed = suppressed
+        PerchLog.geometry.info(
+            "Full-screen suppression changed: active=\(suppressed, privacy: .public) on \(self.lastLayout?.displayName ?? "none", privacy: .public)"
+        )
         callbacks.onFullScreenChanged(suppressed)
     }
 
@@ -738,7 +741,18 @@ final class ScreenGeometryMonitor {
             return false
         }
 
-        // Public CoreGraphics window list inspection (does not require Screen Recording permission).
+        // 1. Exact per-display native macOS Full-Screen Space check (space type == 4).
+        //    Works identically on notched MacBooks and external monitors regardless of window bounds
+        //    (32 pt, 37 pt, 38 pt, Split View, or temporarily hovered menu bar).
+        if ManagedDisplaySpacesDetector.isDisplayInNativeFullScreenSpace(
+            displayID: screen.displayID,
+            isPrimary: screen.isPrimary
+        ) {
+            return true
+        }
+
+        // 2. Fallback: public CoreGraphics window geometry check for legacy / borderless full-screen
+        //    players and games that cover the display without creating a separate macOS Space.
         guard let primaryHeight = primaryScreen?.frame.height,
               let windowList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return false
@@ -774,5 +788,69 @@ final class ScreenGeometryMonitor {
             ownPID: ownPID,
             menuBarAlwaysAutoHidden: menuBarAlwaysAutoHidden
         )
+    }
+}
+
+/// Queries macOS WindowServer's per-display managed Space type (`CGSCopyManagedDisplaySpaces`)
+/// dynamically via `dlsym` (zero permissions; fails closed to `false` if unavailable so public
+/// CoreGraphics window detection acts as a fallback).
+///
+/// Space type `4` is macOS's native full-screen Space (including Split View full-screen).
+enum ManagedDisplaySpacesDetector {
+    static let nativeFullScreenSpaceType = 4
+
+    private typealias MainConnectionFn = @convention(c) () -> Int32
+    private typealias CopyManagedDisplaySpacesFn = @convention(c) (Int32) -> Unmanaged<CFArray>?
+
+    private struct ResolvedSymbols: @unchecked Sendable {
+        let mainConnection: MainConnectionFn
+        let copyManagedDisplaySpaces: CopyManagedDisplaySpacesFn
+    }
+
+    private static let symbols: ResolvedSymbols? = {
+        guard let handle = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY),
+              let mainSym = dlsym(handle, "CGSMainConnectionID"),
+              let copySym = dlsym(handle, "CGSCopyManagedDisplaySpaces") else {
+            return nil
+        }
+        return ResolvedSymbols(
+            mainConnection: unsafeBitCast(mainSym, to: MainConnectionFn.self),
+            copyManagedDisplaySpaces: unsafeBitCast(copySym, to: CopyManagedDisplaySpacesFn.self)
+        )
+    }()
+
+    static func isDisplayInNativeFullScreenSpace(displayID: CGDirectDisplayID, isPrimary: Bool) -> Bool {
+        guard let symbols,
+              let uuidRef = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue(),
+              let displayUUID = CFUUIDCreateString(nil, uuidRef) as String?,
+              let managedDisplays = symbols.copyManagedDisplaySpaces(symbols.mainConnection())?.takeRetainedValue() as? [[String: Any]] else {
+            return false
+        }
+        return isDisplayInFullScreenSpace(
+            displayUUID: displayUUID,
+            isPrimary: isPrimary,
+            managedDisplays: managedDisplays
+        )
+    }
+
+    /// Pure, unit-testable evaluator over `CGSCopyManagedDisplaySpaces` dictionaries.
+    static func isDisplayInFullScreenSpace(
+        displayUUID: String,
+        isPrimary: Bool,
+        managedDisplays: [[String: Any]]
+    ) -> Bool {
+        let target = displayUUID.uppercased()
+        for entry in managedDisplays {
+            guard let identifier = entry["Display Identifier"] as? String else { continue }
+            let matchesDisplay = identifier.uppercased() == target
+                || (isPrimary && identifier.caseInsensitiveCompare("Main") == .orderedSame)
+            guard matchesDisplay else { continue }
+
+            if let currentSpace = entry["Current Space"] as? [String: Any],
+               let spaceType = currentSpace["type"] as? Int {
+                return spaceType == nativeFullScreenSpaceType
+            }
+        }
+        return false
     }
 }

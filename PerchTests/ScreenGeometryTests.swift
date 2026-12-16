@@ -304,6 +304,20 @@ final class ScreenGeometryTests: XCTestCase {
             "Below-the-notch native full-screen Space on built-in Retina display must hide Perch and previews"
         )
 
+        // Built-in notched display: 16:10 below-camera compatibility full-screen (37-38 pt top inset) also hides Perch.
+        let builtInCompatBelowNotchFullScreen = [
+            OnScreenWindowInfo(ownerPID: 203, ownerName: "IINA", layer: 0, alpha: 1.0, bounds: CGRect(x: 0, y: 38, width: 1512, height: 944)),
+        ]
+        XCTAssertTrue(
+            ScreenGeometryCalculator.isScreenInFullScreen(
+                screen: notchedBuiltIn,
+                primaryScreenHeight: primaryHeight,
+                windows: builtInCompatBelowNotchFullScreen,
+                ownPID: ownPID
+            ),
+            "16:10 below-camera compatibility full-screen on built-in Retina display must hide Perch and previews"
+        )
+
         // Built-in notched display with global auto-hide Menubar and multiple normal desktop windows must NOT hide Perch.
         let builtInAutoHideMenuBarDesktop = [
             OnScreenWindowInfo(ownerPID: 204, ownerName: "Antigravity IDE", layer: 0, alpha: 1.0, bounds: CGRect(x: 0, y: 32, width: 1512, height: 950)),
@@ -318,6 +332,49 @@ final class ScreenGeometryTests: XCTestCase {
                 menuBarAlwaysAutoHidden: true
             ),
             "Regular desktop with global auto-hide menu bar and multiple apps must not falsely trigger full-screen suppression"
+        )
+    }
+
+    func testManagedDisplaySpacesDetectorIdentifiesFullScreenPerDisplay() {
+        let managedDisplays: [[String: Any]] = [
+            [
+                "Display Identifier": "37D8832A-2D66-02CA-B9F7-8F30A301B230",
+                "Current Space": ["type": 4, "id64": 1132],
+            ],
+            [
+                "Display Identifier": "DC71A818-4A93-4277-8856-A72E3059861D",
+                "Current Space": ["type": 0, "id64": 3],
+            ],
+        ]
+
+        XCTAssertTrue(
+            ManagedDisplaySpacesDetector.isDisplayInFullScreenSpace(
+                displayUUID: "37D8832A-2D66-02CA-B9F7-8F30A301B230",
+                isPrimary: true,
+                managedDisplays: managedDisplays
+            )
+        )
+        XCTAssertFalse(
+            ManagedDisplaySpacesDetector.isDisplayInFullScreenSpace(
+                displayUUID: "DC71A818-4A93-4277-8856-A72E3059861D",
+                isPrimary: false,
+                managedDisplays: managedDisplays
+            )
+        )
+
+        // Single-Space ("Main") fallback on primary display when Displays Have Separate Spaces is off.
+        let singleSpaceDisplays: [[String: Any]] = [
+            [
+                "Display Identifier": "Main",
+                "Current Space": ["type": 4],
+            ],
+        ]
+        XCTAssertTrue(
+            ManagedDisplaySpacesDetector.isDisplayInFullScreenSpace(
+                displayUUID: "37D8832A-2D66-02CA-B9F7-8F30A301B230",
+                isPrimary: true,
+                managedDisplays: singleSpaceDisplays
+            )
         )
     }
 }

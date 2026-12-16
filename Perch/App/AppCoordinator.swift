@@ -335,10 +335,13 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
     // MARK: - Window & Layout
 
     private func ensureWindows(for layout: IslandScreenLayout) {
+        let allowInFullScreen = !settings.hideInFullScreenOnNotchless
+
         if let islandWindow {
+            islandWindow.setAllowedInFullScreen(allowInFullScreen)
             islandWindow.applyScreenFrame(layout.windowFrame)
         } else {
-            let panel = IslandWindow(contentRect: layout.windowFrame)
+            let panel = IslandWindow(contentRect: layout.windowFrame, allowInFullScreen: allowInFullScreen)
             let rootView = IslandRootView(model: viewModel)
             let container = PassthroughContainerView(
                 rootView: rootView,
@@ -355,8 +358,10 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
             self.containerView = container
         }
 
-        if hoverTriggerWindow == nil {
-            let trigger = HoverTriggerWindow(contentRect: layout.hoverTriggerFrame)
+        if let hoverTriggerWindow {
+            hoverTriggerWindow.setAllowedInFullScreen(allowInFullScreen)
+        } else {
+            let trigger = HoverTriggerWindow(contentRect: layout.hoverTriggerFrame, allowInFullScreen: allowInFullScreen)
             trigger.onHoverChanged = { [weak self] hovering in
                 self?.handleCompactHoverSignal(hovering)
             }
@@ -749,6 +754,9 @@ final class AppCoordinator: NSObject, NSWindowDelegate {
         if displaySettingsChanged {
             lastDisplayPreference = settings.displayPreference
             lastHideInFullScreenOnNotchless = settings.hideInFullScreenOnNotchless
+            let allowInFullScreen = !settings.hideInFullScreenOnNotchless
+            islandWindow?.setAllowedInFullScreen(allowInFullScreen)
+            hoverTriggerWindow?.setAllowedInFullScreen(allowInFullScreen)
             geometryMonitor.refreshDisplayState(reason: "settingsChanged")
         }
 

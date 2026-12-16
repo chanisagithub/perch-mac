@@ -15,7 +15,7 @@ final class HoverTriggerWindow: NSPanel {
         set { triggerView.onHoverChanged = newValue }
     }
 
-    init(contentRect: NSRect) {
+    init(contentRect: NSRect, allowInFullScreen: Bool = false) {
         self.triggerView = HoverTriggerView(frame: NSRect(origin: .zero, size: contentRect.size))
         super.init(
             contentRect: contentRect,
@@ -39,18 +39,27 @@ final class HoverTriggerWindow: NSPanel {
 
         // One layer above IslandWindow so hover detection is never occluded when collapsed.
         level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 4)
-        collectionBehavior = [
-            .canJoinAllSpaces,
-            .stationary,
-            .ignoresCycle,
-            .fullScreenAuxiliary,
-        ]
+        setAllowedInFullScreen(allowInFullScreen)
 
         contentView = triggerView
     }
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    func setAllowedInFullScreen(_ allowed: Bool) {
+        var behavior: NSWindow.CollectionBehavior = [
+            .canJoinAllSpaces,
+            .stationary,
+            .ignoresCycle,
+        ]
+        if allowed {
+            behavior.insert(.fullScreenAuxiliary)
+        }
+        if collectionBehavior != behavior {
+            collectionBehavior = behavior
+        }
+    }
 
     func updateTrigger(frame: NSRect, active: Bool) {
         if self.frame != frame, !frame.isEmpty {

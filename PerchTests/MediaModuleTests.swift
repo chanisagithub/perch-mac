@@ -298,6 +298,261 @@ final class MediaModuleTests: XCTestCase {
         XCTAssertEqual(fake.stopCount, 1)
     }
 
+    func testBrowserMediaPreviewFilterRejectsFeedTitlesStubsShortsAndFeedTabs() {
+        XCTAssertTrue(BrowserMediaPreviewFilter.isWebBrowser(bundleIdentifier: "com.google.Chrome"))
+        XCTAssertTrue(BrowserMediaPreviewFilter.isWebBrowser(bundleIdentifier: "com.apple.Safari"))
+        XCTAssertTrue(BrowserMediaPreviewFilter.isWebBrowser(bundleIdentifier: "company.thebrowser.Browser"))
+        XCTAssertFalse(BrowserMediaPreviewFilter.isWebBrowser(bundleIdentifier: "com.spotify.client"))
+        XCTAssertFalse(BrowserMediaPreviewFilter.isWebBrowser(bundleIdentifier: "com.colliderli.iina"))
+
+        func makeBrowserTrack(
+            id: String = "yt-1",
+            title: String,
+            artist: String = "",
+            album: String = "",
+            duration: TimeInterval = 0,
+            artworkKey: String? = nil
+        ) -> NowPlayingTrack {
+            NowPlayingTrack(
+                trackID: id,
+                title: title,
+                artist: artist,
+                album: album,
+                bundleIdentifier: "com.google.Chrome",
+                isPlaying: true,
+                playbackRate: 1.0,
+                duration: duration,
+                elapsedTime: 0,
+                timestamp: Date(),
+                canPlayPause: true,
+                canNext: false,
+                canPrevious: false,
+                canSeek: true,
+                artworkKey: artworkKey
+            )
+        }
+
+        // Generic feed/home/shorts/reels tab fallbacks are rejected immediately.
+        XCTAssertTrue(BrowserMediaPreviewFilter.shouldImmediatelyRejectBrowserPreview(track: makeBrowserTrack(title: "YouTube")))
+        XCTAssertTrue(BrowserMediaPreviewFilter.shouldImmediatelyRejectBrowserPreview(track: makeBrowserTrack(title: "(5) YouTube")))
+        XCTAssertTrue(BrowserMediaPreviewFilter.shouldImmediatelyRejectBrowserPreview(track: makeBrowserTrack(title: "Subscriptions - YouTube")))
+        XCTAssertTrue(BrowserMediaPreviewFilter.shouldImmediatelyRejectBrowserPreview(track: makeBrowserTrack(title: "Shorts - YouTube")))
+        XCTAssertTrue(BrowserMediaPreviewFilter.shouldImmediatelyRejectBrowserPreview(track: makeBrowserTrack(title: "Reels · Instagram")))
+        XCTAssertTrue(BrowserMediaPreviewFilter.shouldImmediatelyRejectBrowserPreview(track: makeBrowserTrack(title: "TikTok - Make Your Day")))
+
+        // Unattributed stub preview snippet (no artist, no artwork, short/zero duration) is rejected.
+        XCTAssertTrue(BrowserMediaPreviewFilter.shouldImmediatelyRejectBrowserPreview(
+            track: makeBrowserTrack(title: "Hover Clip", artist: "www.youtube.com", duration: 12, artworkKey: nil)
+        ))
+
+        // Short #shorts clip is rejected.
+        XCTAssertTrue(BrowserMediaPreviewFilter.shouldImmediatelyRejectBrowserPreview(
+            track: makeBrowserTrack(title: "Cool Trick #shorts", artist: "Creator", duration: 42, artworkKey: "art-1")
+        ))
+
+        // Real clicked YouTube video passes metadata filter.
+        let clickedVideo = makeBrowserTrack(
+            title: "MacBook Pro Review: Everything You Need to Know",
+            artist: "Marques Brownlee",
+            duration: 840,
+            artworkKey: "art-mkbhd"
+        )
+        XCTAssertFalse(BrowserMediaPreviewFilter.shouldImmediatelyRejectBrowserPreview(track: clickedVideo))
+
+        // Layer 4: Frontmost browser tab title distinguishes feed hover vs clicked watch page.
+        XCTAssertTrue(BrowserMediaPreviewFilter.isFrontmostBrowserOnFeedPage(
+            frontmostWindowTitle: "(2) YouTube - Google Chrome",
+            track: clickedVideo
+        ))
+        XCTAssertTrue(BrowserMediaPreviewFilter.isFrontmostBrowserOnFeedPage(
+            frontmostWindowTitle: "tech reviews - YouTube - Google Chrome",
+            track: clickedVideo
+        ))
+        XCTAssertFalse(BrowserMediaPreviewFilter.isFrontmostBrowserOnFeedPage(
+            frontmostWindowTitle: "MacBook Pro Review: Everything You Need to Know - YouTube - Google Chrome",
+            track: clickedVideo
+        ))
+        XCTAssertFalse(BrowserMediaPreviewFilter.isFrontmostBrowserOnFeedPage(
+            frontmostWindowTitle: "Some Song - YouTube Music - Google Chrome",
+            track: makeBrowserTrack(title: "Some Song", artist: "Artist", duration: 210, artworkKey: "art-music")
+        ))
+    }
+
+    @MainActor
+    func testNowPlayingModuleFiltersMutedTransientAndFeedBrowserPreviewsButAcceptsClickedVideo() async throws {
+        final class FakeMediaProvider: MediaProvider, @unchecked Sendable {
+            var onUpdate: (@Sendable (MediaUpdate) -> Void)?
+            func start(
+                onUpdate: @escaping @Sendable (MediaUpdate) -> Void,
+                onHealthChanged: @escaping @Sendable (MediaProviderHealth) -> Void
+            ) {
+                self.onUpdate = onUpdate
+                onHealthChanged(.streaming)
+            }
+            func stop() { onUpdate = nil }
+            func send(_ command: MediaCommand) {}
+            func runSelfTest() async -> Bool { true }
+        }
+
+        @MainActor
+        final class SimulatedBrowserEnv {
+            var audioRunning: Bool? = false
+            var windowTitle: String? = "YouTube - Google Chrome"
+        }
+
+        let fake = FakeMediaProvider()
+        let env = SimulatedBrowserEnv()
+        var publishedActions: [ModuleAction] = []
+        var latestViewState: NowPlayingViewState?
+
+        let module = NowPlayingModule(
+            provider: fake,
+            peekOnTrackChange: { true },
+            browserConfirmationDelay: 0.08,
+            isBrowserAudioActive: { _ in env.audioRunning },
+            frontmostBrowserWindowTitle: { _ in env.windowTitle },
+            onViewStateChanged: { latestViewState = $0 },
+            onHealthChanged: { _ in }
+        )
+
+        try module.start { action in
+            publishedActions.append(action)
+        }
+        defer { module.stop() }
+
+        let hoverVideo = NowPlayingTrack(
+            trackID: "yt-hover-1",
+            title: "Hovered Thumbnail Video",
+            artist: "Some Channel",
+            album: "",
+            bundleIdentifier: "com.google.Chrome",
+            isPlaying: true,
+            playbackRate: 1.0,
+            duration: 600,
+            elapsedTime: 0,
+            timestamp: Date(),
+            canPlayPause: true,
+            canNext: false,
+            canPrevious: false,
+            canSeek: true,
+            artworkKey: "art-hover"
+        )
+
+        // 1. Muted hover preview (audioRunning == false) must NEVER appear on the notch.
+        fake.onUpdate?(MediaUpdate(track: hoverVideo, artwork: nil, artworkChanged: false))
+        try await Task.sleep(for: .milliseconds(160))
+        XCTAssertNil(latestViewState, "Muted browser hover preview must not surface on the notch")
+        XCTAssertTrue(publishedActions.isEmpty)
+
+        // 2. Unmuted hover preview on YouTube homepage (window title still "YouTube - Google Chrome") is suppressed.
+        env.audioRunning = true
+        env.windowTitle = "(3) YouTube - Google Chrome"
+        fake.onUpdate?(MediaUpdate(track: hoverVideo, artwork: nil, artworkChanged: false))
+        try await Task.sleep(for: .milliseconds(160))
+        XCTAssertNil(latestViewState, "Unmuted hover preview while still on YouTube home feed must be suppressed")
+        XCTAssertTrue(publishedActions.isEmpty)
+
+        // 3. Brief hover preview that stops before dwell completes is silently dropped.
+        env.windowTitle = nil
+        let quickHover = NowPlayingTrack(
+            trackID: "yt-quick",
+            title: "Quick Hover",
+            artist: "Channel",
+            album: "",
+            bundleIdentifier: "com.google.Chrome",
+            isPlaying: true,
+            playbackRate: 1.0,
+            duration: 300,
+            elapsedTime: 0,
+            timestamp: Date(),
+            canPlayPause: true,
+            canNext: false,
+            canPrevious: false,
+            canSeek: true,
+            artworkKey: "art-q"
+        )
+        fake.onUpdate?(MediaUpdate(track: quickHover, artwork: nil, artworkChanged: false))
+        try await Task.sleep(for: .milliseconds(25))
+        let quickHoverStopped = NowPlayingTrack(
+            trackID: "yt-quick",
+            title: "Quick Hover",
+            artist: "Channel",
+            album: "",
+            bundleIdentifier: "com.google.Chrome",
+            isPlaying: false,
+            playbackRate: 0,
+            duration: 300,
+            elapsedTime: 0,
+            timestamp: Date(),
+            canPlayPause: true,
+            canNext: false,
+            canPrevious: false,
+            canSeek: true,
+            artworkKey: "art-q"
+        )
+        fake.onUpdate?(MediaUpdate(track: quickHoverStopped, artwork: nil, artworkChanged: false))
+        try await Task.sleep(for: .milliseconds(140))
+        XCTAssertNil(latestViewState, "Transient hover that stops before confirmation dwell must not appear")
+
+        // 4. Real clicked YouTube video (unmuted, matching watch tab title, continuous past dwell) commits cleanly with artwork!
+        let clickedVideo = NowPlayingTrack(
+            trackID: "yt-real-video",
+            title: "Building Native macOS Apps",
+            artist: "Swift Dev",
+            album: "",
+            bundleIdentifier: "com.google.Chrome",
+            isPlaying: true,
+            playbackRate: 1.0,
+            duration: 720,
+            elapsedTime: 1,
+            timestamp: Date(),
+            canPlayPause: true,
+            canNext: true,
+            canPrevious: true,
+            canSeek: true,
+            artworkKey: "art-real"
+        )
+        env.audioRunning = true
+        env.windowTitle = "Building Native macOS Apps - YouTube - Google Chrome"
+
+        let png = try makeSolidPNGData(size: 64)
+        let cgSource = try XCTUnwrap(CGImageSourceCreateWithData(png as CFData, nil))
+        let cgArt = try XCTUnwrap(CGImageSourceCreateImageAtIndex(cgSource, 0, nil))
+        fake.onUpdate?(MediaUpdate(track: clickedVideo, artwork: cgArt, artworkChanged: true))
+        // Follow-up diff without artwork bytes during dwell must preserve the initial artwork.
+        try await Task.sleep(for: .milliseconds(20))
+        fake.onUpdate?(MediaUpdate(track: clickedVideo, artwork: nil, artworkChanged: false))
+        try await Task.sleep(for: .milliseconds(150))
+
+        XCTAssertEqual(latestViewState?.track.trackID, "yt-real-video")
+        XCTAssertNotNil(latestViewState?.artwork, "Artwork delivered before dwell confirmation must be preserved")
+        XCTAssertEqual(publishedActions.count, 1)
+
+        // 5. Pausing the already-accepted video updates immediately even when audio stops.
+        env.audioRunning = false
+        let pausedVideo = NowPlayingTrack(
+            trackID: "yt-real-video",
+            title: "Building Native macOS Apps",
+            artist: "Swift Dev",
+            album: "",
+            bundleIdentifier: "com.google.Chrome",
+            isPlaying: false,
+            playbackRate: 0,
+            duration: 720,
+            elapsedTime: 15,
+            timestamp: Date(),
+            canPlayPause: true,
+            canNext: true,
+            canPrevious: true,
+            canSeek: true,
+            artworkKey: "art-real"
+        )
+        fake.onUpdate?(MediaUpdate(track: pausedVideo, artwork: nil, artworkChanged: false))
+        await Task.yield()
+        XCTAssertEqual(latestViewState?.track.trackID, "yt-real-video")
+        XCTAssertEqual(latestViewState?.track.isPlaying, false)
+    }
+
     // MARK: - Helpers
 
     private func makeSolidPNGData(size: Int) throws -> Data {

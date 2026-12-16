@@ -29,8 +29,17 @@ final class NowPlayingModule: IslandModule {
     let id: String = NowPlayingModule.moduleID
     let displayName: String = "Now Playing"
 
+    private struct PendingBrowserCandidate {
+        var track: NowPlayingTrack
+        var artwork: CGImage?
+        var artworkChanged: Bool
+    }
+
     private let provider: any MediaProvider
     private let peekOnTrackChange: () -> Bool
+    private let browserConfirmationDelay: TimeInterval
+    private let isBrowserAudioActive: @MainActor (String) -> Bool?
+    private let frontmostBrowserWindowTitle: @MainActor (String) -> String?
     private let onViewStateChanged: @MainActor (NowPlayingViewState?) -> Void
     private let onHealthChanged: @MainActor (MediaProviderHealth) -> Void
 
@@ -41,6 +50,8 @@ final class NowPlayingModule: IslandModule {
     private var currentAppIcon: NSImage?
     private var appIconTask: Task<Void, Never>?
     private var lastAnnouncedTrackID: String?
+    private var pendingBrowserCandidate: PendingBrowserCandidate?
+    private var browserConfirmWorkItem: DispatchWorkItem?
     private var isProgressVisible: Bool = false
     private var progressTimer: DispatchSourceTimer?
     private var isStarted: Bool = false
@@ -48,11 +59,21 @@ final class NowPlayingModule: IslandModule {
     init(
         provider: any MediaProvider = MediaRemoteAdapterProvider(),
         peekOnTrackChange: @escaping () -> Bool,
+        browserConfirmationDelay: TimeInterval = 1.5,
+        isBrowserAudioActive: @escaping @MainActor (String) -> Bool? = { bundleID in
+            CoreAudioProcessActivityChecker.isBrowserProducingAudio(bundleIdentifier: bundleID)
+        },
+        frontmostBrowserWindowTitle: @escaping @MainActor (String) -> String? = { bundleID in
+            FrontmostBrowserWindowTitleReader.focusedWindowTitle(forBundleIdentifier: bundleID)
+        },
         onViewStateChanged: @escaping @MainActor (NowPlayingViewState?) -> Void,
         onHealthChanged: @escaping @MainActor (MediaProviderHealth) -> Void
     ) {
         self.provider = provider
         self.peekOnTrackChange = peekOnTrackChange
+        self.browserConfirmationDelay = max(0, browserConfirmationDelay)
+        self.isBrowserAudioActive = isBrowserAudioActive
+        self.frontmostBrowserWindowTitle = frontmostBrowserWindowTitle
         self.onViewStateChanged = onViewStateChanged
         self.onHealthChanged = onHealthChanged
     }
@@ -85,6 +106,7 @@ final class NowPlayingModule: IslandModule {
         isStarted = false
 
         stopProgressTimer()
+        cancelPendingBrowserConfirmation()
         appIconTask?.cancel()
         appIconTask = nil
         provider.stop()
@@ -137,6 +159,7 @@ final class NowPlayingModule: IslandModule {
         guard isStarted else { return }
 
         guard let track = update.track else {
+            cancelPendingBrowserConfirmation()
             stopProgressTimer()
             appIconTask?.cancel()
             appIconTask = nil
@@ -153,6 +176,107 @@ final class NowPlayingModule: IslandModule {
             return
         }
 
+        // Native media apps (Spotify, Apple Music, IINA, VLC, etc.) commit immediately with 0 ms delay.
+        guard BrowserMediaPreviewFilter.isWebBrowser(bundleIdentifier: track.bundleIdentifier) else {
+            cancelPendingBrowserConfirmation()
+            commitTrackUpdate(update, track: track)
+            return
+        }
+
+        // Updates for an already-accepted browser video (pause, resume, seek, artwork) apply immediately.
+        if currentTrack?.trackID == track.trackID {
+            cancelPendingBrowserConfirmation()
+            commitTrackUpdate(update, track: track)
+            return
+        }
+
+        // Brand-new browser media session: filter hover previews, muted feed snippets, and Shorts/Reels.
+        guard track.isPlaying else {
+            if pendingBrowserCandidate?.track.trackID == track.trackID {
+                cancelPendingBrowserConfirmation()
+            }
+            return
+        }
+
+        if BrowserMediaPreviewFilter.shouldImmediatelyRejectBrowserPreview(track: track) {
+            cancelPendingBrowserConfirmation()
+            return
+        }
+
+        if var existing = pendingBrowserCandidate, existing.track.trackID == track.trackID {
+            existing.track = track
+            if update.artworkChanged {
+                existing.artwork = update.artwork
+                existing.artworkChanged = true
+            }
+            pendingBrowserCandidate = existing
+            if browserConfirmationDelay <= 0 {
+                confirmPendingBrowserCandidate(expectedTrackID: track.trackID)
+            }
+            return
+        }
+
+        cancelPendingBrowserConfirmation()
+        pendingBrowserCandidate = PendingBrowserCandidate(
+            track: track,
+            artwork: update.artwork,
+            artworkChanged: update.artworkChanged || update.artwork != nil
+        )
+
+        if browserConfirmationDelay <= 0 {
+            confirmPendingBrowserCandidate(expectedTrackID: track.trackID)
+            return
+        }
+
+        let targetID = track.trackID
+        let work = DispatchWorkItem { [weak self] in
+            self?.confirmPendingBrowserCandidate(expectedTrackID: targetID)
+        }
+        browserConfirmWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + browserConfirmationDelay, execute: work)
+    }
+
+    private func confirmPendingBrowserCandidate(expectedTrackID: String) {
+        browserConfirmWorkItem = nil
+        guard isStarted,
+              let candidate = pendingBrowserCandidate,
+              candidate.track.trackID == expectedTrackID else {
+            return
+        }
+        pendingBrowserCandidate = nil
+
+        let track = candidate.track
+        guard track.isPlaying,
+              !BrowserMediaPreviewFilter.shouldImmediatelyRejectBrowserPreview(track: track) else {
+            return
+        }
+
+        // Layer 1: Ignore muted browser hover/feed previews (browser audio helper is not outputting sound).
+        if isBrowserAudioActive(track.bundleIdentifier) == false {
+            return
+        }
+
+        // Layer 4: When Accessibility is already granted, verify the frontmost browser tab isn't a feed/home/search page.
+        let windowTitle = frontmostBrowserWindowTitle(track.bundleIdentifier)
+        if BrowserMediaPreviewFilter.isFrontmostBrowserOnFeedPage(frontmostWindowTitle: windowTitle, track: track) {
+            return
+        }
+
+        let confirmedUpdate = MediaUpdate(
+            track: track,
+            artwork: candidate.artwork,
+            artworkChanged: candidate.artworkChanged
+        )
+        commitTrackUpdate(confirmedUpdate, track: track)
+    }
+
+    private func cancelPendingBrowserConfirmation() {
+        browserConfirmWorkItem?.cancel()
+        browserConfirmWorkItem = nil
+        pendingBrowserCandidate = nil
+    }
+
+    private func commitTrackUpdate(_ update: MediaUpdate, track: NowPlayingTrack) {
         let previousTrackID = currentTrack?.trackID
         let isNewTrack = previousTrackID != track.trackID
         currentTrack = track

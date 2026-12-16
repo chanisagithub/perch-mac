@@ -4,7 +4,7 @@ import AppKit
 /// Keeps a fixed transparent frame per display; the island animates strictly inside it.
 @MainActor
 final class IslandWindow: NSPanel {
-    init(contentRect: NSRect) {
+    init(contentRect: NSRect, allowInFullScreen: Bool = false) {
         super.init(
             contentRect: contentRect,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -28,16 +28,25 @@ final class IslandWindow: NSPanel {
 
         // Sit cleanly above the menu bar without blocking system alerts or the screen saver.
         level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
-        collectionBehavior = [
-            .canJoinAllSpaces,
-            .stationary,
-            .ignoresCycle,
-            .fullScreenAuxiliary,
-        ]
+        setAllowedInFullScreen(allowInFullScreen)
     }
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    func setAllowedInFullScreen(_ allowed: Bool) {
+        var behavior: NSWindow.CollectionBehavior = [
+            .canJoinAllSpaces,
+            .stationary,
+            .ignoresCycle,
+        ]
+        if allowed {
+            behavior.insert(.fullScreenAuxiliary)
+        }
+        if collectionBehavior != behavior {
+            collectionBehavior = behavior
+        }
+    }
 
     func applyScreenFrame(_ frame: NSRect) {
         guard self.frame != frame else { return }
