@@ -18,6 +18,7 @@ final class SettingsStoreTests: XCTestCase {
         let store = SettingsStore(defaults: defaults)
 
         XCTAssertEqual(store.displayPreference, .builtInWithFallback)
+        XCTAssertEqual(store.islandStylePreference, .automatic)
         XCTAssertEqual(store.hoverDelayMilliseconds, 180)
         XCTAssertTrue(store.enableAirDropZone)
         XCTAssertEqual(store.dropZoneTriggerMode, .nearNotch)
@@ -26,6 +27,7 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertTrue(store.watchedNotificationApps.isEmpty)
 
         store.displayPreference = .externalWithFallback
+        store.islandStylePreference = .dynamicIsland
         store.hoverDelayMilliseconds = 250
         store.enableHaptics = false
         store.weatherCity = "Colombo"
@@ -39,6 +41,7 @@ final class SettingsStoreTests: XCTestCase {
 
         let reloaded = SettingsStore(defaults: defaults)
         XCTAssertEqual(reloaded.displayPreference, .externalWithFallback)
+        XCTAssertEqual(reloaded.islandStylePreference, .dynamicIsland)
         XCTAssertEqual(reloaded.hoverDelayMilliseconds, 250)
         XCTAssertFalse(reloaded.enableHaptics)
         XCTAssertEqual(reloaded.weatherCity, "Colombo")

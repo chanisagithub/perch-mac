@@ -16,8 +16,8 @@ struct ExpandedContentView: View {
             headerRow
             mainBody
         }
-        .padding(.top, layout.hasNotch ? max(10, (layout.hardwareNotchSize?.height ?? 32) + 4) : 12)
-        .padding(.horizontal, layout.hasNotch ? 22 : 16)
+        .padding(.top, layout.expandedTopClearance)
+        .padding(.horizontal, layout.cutoutKind == .bezelNotch ? 22 : 18)
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -39,6 +39,8 @@ struct ExpandedContentView: View {
                 return model.volume?.deviceName ?? "Audio"
             }
             return "Audio"
+        case .timer:
+            return "Timer"
         default:
             if let glow = model.notificationGlow, let primary = glow.primary {
                 let total = glow.activeItems.reduce(0) { $0 + $1.count }
@@ -356,6 +358,19 @@ struct ExpandedContentView: View {
                     usesLiquidGlass: usesLiquidGlass,
                     reduceMotion: reduceMotion,
                     onDismiss: { model.onDismissEvent?(activeEvent.id) }
+                )
+            }
+
+        case .timer where model.activeTimer != nil:
+            if let timer = model.activeTimer {
+                TimerCardView(
+                    timer: timer,
+                    usesLiquidGlass: usesLiquidGlass,
+                    isSuppressed: snapshot.isSuppressed,
+                    reduceMotion: reduceMotion,
+                    onTogglePause: { model.onToggleTimerPause?() },
+                    onAddMinute: { model.onAddTimerMinute?() },
+                    onStop: { model.onStopTimer?() }
                 )
             }
 

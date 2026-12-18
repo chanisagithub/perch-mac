@@ -9,6 +9,8 @@ A lightweight, native macOS notch utility built with Swift, SwiftUI, and AppKit.
 - **Notification Glow** *(opt-in)* — Subtle ambient lighting around the notch contour (or floating pill) in the notifying app's brand, icon, or custom color. Includes **Pulse**, **Halo**, and **Minimal** styles, per-app rules, and an optional static unread rim that clears automatically when you switch to that app.
 - **Coding Agents** — Live status for concurrent **Claude Code** and **Codex** sessions (*working*, *needs input*, *done*) showing project folder names only.
 - **Power & Devices** — Battery/charging alerts, Bluetooth & AirPods audio connection notices, and live volume/mute peeks.
+- **Apple Shortcuts (App Intents)** — Trigger Perch natively from Apple Shortcuts and Spotlight with **Start Island Timer** (with pause/resume/+1m/stop controls in the expanded island), **Stop Island Timer**, and **Show Island Message**.
+- **First-Launch Walkthrough** — Short, skippable 4-step setup guide for Coding Agents hooks, Notification Glow Accessibility access, and Launch at Login (re-open anytime from **Perch → Setup Walkthrough…**).
 - **Optional Extras** *(off by default)* — Line-synced lyrics (LRCLIB), Weather (Open-Meteo), and rounded bottom screen corners.
 - **Native macOS Craft** — Liquid Glass appearance, multi-display support, and automatic support for macOS **Reduce motion** and **Reduce transparency**.
 
@@ -46,15 +48,18 @@ A lightweight, native macOS notch utility built with Swift, SwiftUI, and AppKit.
 4. **Open Settings** — Click the Perch icon in your menu bar (or hover over the notch and click the gear icon) to configure modules, display placement, and **Launch at Login**.
 
 <details>
-<summary><strong>Optional: Keep macOS permissions across rebuilds (self-signed certificate)</strong></summary>
+<summary><strong>Code signing: Apple Shortcuts & persistent macOS permissions</strong></summary>
 
-By default, `./Scripts/build.sh` uses ad-hoc signing (`-`), which works immediately on your Mac. If you rebuild Perch often and want Accessibility permissions and Login Item state to persist across rebuilds without an Apple Developer account:
+`./Scripts/build.sh` automatically selects the best valid signing identity in your Keychain in this order:
+1. `Developer ID Application` (distribution)
+2. `Apple Development` (**recommended** — free Apple ID works, required by macOS for **Apple Shortcuts / App Intents** registration, and keeps permissions stable across rebuilds)
+3. `Perch Local Dev` (trusted self-signed cert — keeps Accessibility/Login Item state stable, but does not carry an Apple Team ID for Shortcuts)
+4. Ad-hoc (`-`) fallback
 
-1. Open **Keychain Access** (`/System/Applications/Utilities/Keychain Access.app`).
-2. Choose **Keychain Access → Certificate Assistant → Create a Certificate…**
-3. Set **Name** to `Perch Local Dev`, **Identity Type** to `Self-Signed Root`, **Certificate Type** to `Code Signing`, and **Keychain** to `login`, then click **Create**.
-4. In **Keychain Access → login → My Certificates**, double-click **Perch Local Dev**, expand **Trust**, and set **Code Signing** to **Always Trust**.
-5. Rebuild with `./Scripts/build.sh Release` — the build script detects and uses `Perch Local Dev` automatically.
+To create a free **Apple Development** certificate:
+1. Open **Xcode → Settings → Accounts** and sign in with your Apple ID.
+2. Select your Personal Team, click **Manage Certificates…**, click **`+`**, and choose **Apple Development**.
+3. Rebuild with `./Scripts/build.sh Release` and copy `Perch.app` into `/Applications`.
 
 </details>
 
@@ -64,6 +69,8 @@ By default, `./Scripts/build.sh` uses ad-hoc signing (`-`), which works immediat
   - **Limits:** AirDrop is exposed to macOS apps solely through Apple's public `NSSharingService(named: .sendViaAirDrop)` system picker. Perch does not list nearby devices in the island or preselect recipients, never uses private frameworks, and never claims a transfer was "delivered" or "accepted" (it shows *"Sent"* only after the system `didShareItems` callback, and shows nothing if you close the picker). On macOS 27+, holding a drag at the very top screen edge can trigger Mission Control; switch **Show drop targets** to *As soon as a file drag starts* if you prefer not to drag to the top edge.
 - **Notification Glow:** Open **Perch → Settings → Notification Glow**, toggle it on, grant **Accessibility** access when prompted, and pick the apps you want to watch (use **Preview Glow** to test styles and colors anytime).
 - **Coding Agents (Claude Code & Codex):** Open **Perch → Settings → Coding Agents** and click **Install** next to Claude Code or Codex. *(Codex requires approving user hooks once via `/hooks` inside Codex.)*
+- **Apple Shortcuts:** Requires signing with an Apple-issued certificate (a free **Apple Development** cert in Xcode works; `./Scripts/build.sh` picks it up automatically) and copying `Perch.app` to `/Applications`. Then open **Shortcuts**, create a shortcut (`⌘N`), and search **Perch** for **Start Island Timer**, **Stop Island Timer**, or **Show Island Message** (presets also appear under **App Shortcuts** and Spotlight).
+- **Setup Walkthrough:** Opens automatically on first launch and can be reopened anytime from the menu bar (**Perch → Setup Walkthrough…**) or **Settings → Shortcuts & Diagnostics**.
 - **Run unit tests:**
   ```bash
   xcodebuild -project Perch.xcodeproj -scheme Perch -derivedDataPath build/DerivedData test

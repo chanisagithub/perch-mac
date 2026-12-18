@@ -33,6 +33,7 @@ final class IslandViewModel {
     var shelfThumbnailRevision: Int = 0
     /// Explicit user toggle within the current expanded session (`nil` = automatic: show Shelf when idle).
     var shelfTabOverride: Bool? = nil
+    var activeTimer: IslandTimerState?
 
     var onTogglePin: (@MainActor () -> Void)?
     var onOpenSettings: (@MainActor () -> Void)?
@@ -42,6 +43,9 @@ final class IslandViewModel {
     var onOpenNotificationApp: (@MainActor (String) -> Void)?
     var onDismissNotificationGlow: (@MainActor (String) -> Void)?
     var onClearAllNotificationGlows: (@MainActor () -> Void)?
+    var onToggleTimerPause: (@MainActor () -> Void)?
+    var onAddTimerMinute: (@MainActor () -> Void)?
+    var onStopTimer: (@MainActor () -> Void)?
     var thumbnailProvider: (@MainActor (DropItem, CGFloat) -> NSImage?)?
     var onToggleShelfTab: (@MainActor () -> Void)?
     var onSendAllShelfItems: (@MainActor () -> Void)?

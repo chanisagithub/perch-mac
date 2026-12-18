@@ -11,5 +11,6 @@ enum PerchLog {
     static let state = Logger(subsystem: subsystem, category: "state")
     static let modules = Logger(subsystem: subsystem, category: "modules")
     static let dropZone = Logger(subsystem: subsystem, category: "dropZone")
+    static let shortcuts = Logger(subsystem: subsystem, category: "shortcuts")
     static let settings = Logger(subsystem: subsystem, category: "settings")
 }

@@ -21,8 +21,8 @@ struct DropModeContentView: View {
                 subtitle: shelfSubtitle
             )
         }
-        .padding(.top, layout.hasNotch ? max(12, (layout.hardwareNotchSize?.height ?? 32) + 8) : 14)
-        .padding(.horizontal, layout.hasNotch ? 22 : 16)
+        .padding(.top, layout.dropModeTopClearance)
+        .padding(.horizontal, layout.cutoutKind == .bezelNotch ? 22 : 18)
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

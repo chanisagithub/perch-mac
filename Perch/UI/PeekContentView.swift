@@ -35,8 +35,9 @@ struct PeekContentView: View {
     var body: some View {
         let accent = resolvedAccentColor()
 
-        if layout.hasNotch {
-            // Flank the physical notch cleanly with ample horizontal wings so title & artist
+        if layout.hasPhysicalCutout {
+            let horizontalPadding: CGFloat = layout.cutoutKind == .dynamicIsland ? 14 : 18
+            // Flank the physical camera cutout cleanly with horizontal wings so title & artist
             // are clearly readable without clipping behind the camera housing.
             HStack(spacing: 6) {
                 HStack(spacing: 7) {
@@ -65,10 +66,10 @@ struct PeekContentView: View {
                         .truncationMode(.tail)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 18)
+                .padding(.leading, horizontalPadding)
 
                 Color.clear
-                    .frame(width: max(0, layout.hardwareNotchSize?.width ?? 184))
+                    .frame(width: max(0, layout.centerCameraClearanceWidth))
 
                 HStack(spacing: 7) {
                     if isVolumePeek, let vol = volume {
@@ -84,6 +85,23 @@ struct PeekContentView: View {
                             .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                             .foregroundStyle(IslandTheme.secondaryText)
                             .contentTransition(.numericText())
+                    } else if case let .timer(_, endsAt, isPaused, pausedRemaining) = event?.kind {
+                        if !isPaused, let endsAt, endsAt > Date() {
+                            Text(endsAt, style: .timer)
+                                .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(IslandTheme.accentCoral)
+                                .monospacedDigit()
+                                .lineLimit(1)
+                        } else {
+                            Text(IslandTimerFormatter.format(pausedRemaining))
+                                .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(IslandTheme.accentAmber)
+                                .monospacedDigit()
+                                .lineLimit(1)
+                        }
+                        Circle()
+                            .fill(isPaused ? IslandTheme.accentAmber : IslandTheme.accentCoral)
+                            .frame(width: 6, height: 6)
                     } else {
                         let rightLabel = event?.kind.secondaryLabel ?? (isNowPlayingPeek ? nowPlaying?.track.shortAppName : nil)
                         if let rightLabel, !rightLabel.isEmpty {
@@ -113,7 +131,7 @@ struct PeekContentView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.trailing, 18)
+                .padding(.trailing, horizontalPadding)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -161,6 +179,28 @@ struct PeekContentView: View {
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
                         .foregroundStyle(IslandTheme.secondaryText)
                         .contentTransition(.numericText())
+                } else if case let .timer(_, endsAt, isPaused, pausedRemaining) = event?.kind {
+                    Text(event?.kind.primaryLabel ?? "Timer")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(IslandTheme.primaryText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    Spacer(minLength: 4)
+
+                    if !isPaused, let endsAt, endsAt > Date() {
+                        Text(endsAt, style: .timer)
+                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(IslandTheme.accentCoral)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    } else {
+                        Text(IslandTimerFormatter.format(pausedRemaining))
+                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(IslandTheme.accentAmber)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    }
                 } else {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(event?.kind.primaryLabel ?? "")
@@ -217,6 +257,9 @@ struct PeekContentView: View {
             if isError { return IslandTheme.accentCoral }
             if symbolName == "checkmark.circle.fill" { return IslandTheme.accentMint }
             return IslandTheme.accentCoral
+        }
+        if case let .timer(_, _, isPaused, _) = event?.kind {
+            return isPaused ? IslandTheme.accentAmber : IslandTheme.accentCoral
         }
         return IslandTheme.accentColor(for: event?.priority ?? .idle)
     }

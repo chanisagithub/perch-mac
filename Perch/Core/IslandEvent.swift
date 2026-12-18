@@ -24,6 +24,7 @@ enum IslandEventKind: Equatable, Sendable {
     case agent(sessionCount: Int, needsInputCount: Int, primaryProject: String, statusLabel: String)
     case systemNotice(title: String, detail: String, symbolName: String)
     case dropNotice(title: String, detail: String, symbolName: String, isError: Bool)
+    case timer(label: String, endsAt: Date?, isPaused: Bool, pausedRemaining: TimeInterval)
 
     var primaryLabel: String {
         switch self {
@@ -41,6 +42,8 @@ enum IslandEventKind: Equatable, Sendable {
             return title
         case let .dropNotice(title, _, _, _):
             return title
+        case let .timer(label, _, _, _):
+            return label
         }
     }
 
@@ -63,6 +66,8 @@ enum IslandEventKind: Equatable, Sendable {
             return detail.isEmpty ? nil : detail
         case let .dropNotice(_, detail, _, _):
             return detail.isEmpty ? nil : detail
+        case let .timer(_, _, isPaused, pausedRemaining):
+            return isPaused ? "Paused · \(IslandTimerFormatter.format(pausedRemaining))" : "Timer"
         }
     }
 
@@ -82,6 +87,8 @@ enum IslandEventKind: Equatable, Sendable {
             return symbolName
         case let .dropNotice(_, _, symbolName, _):
             return symbolName
+        case let .timer(_, _, isPaused, _):
+            return isPaused ? "pause.circle.fill" : "timer"
         }
     }
 }

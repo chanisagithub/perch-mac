@@ -56,11 +56,31 @@ struct ScreenDescriptor: Equatable, Sendable {
     }
 }
 
+/// Physical camera / display cutout topology detected on an `NSScreen`.
+enum DisplayCutoutKind: String, Equatable, Sendable {
+    /// External monitor or legacy display with no top camera cutout.
+    case none
+    /// Classic 2021–2025 MacBook Pro / Air wide bezel-attached notch (`safeAreaTop > 0`, width >= 130 pt, flush with top edge).
+    case bezelNotch
+    /// 2026+ MacBook Pro PROLED XDR floating / hole-punch camera cutout.
+    case dynamicIsland
+}
+
+/// Resolved visual shell geometry rendered by Perch.
+enum IslandShellStyle: String, Equatable, Sendable {
+    /// Attached flush to the top screen edge with concave top flares (`NotchMergedShape`).
+    case bezelNotch
+    /// Floating 4-corner rounded OLED-black pill below the top screen bezel.
+    case dynamicIsland
+}
+
 /// Resolved metrics for the fixed-size transparent `IslandWindow` and all presentation shapes.
 struct IslandScreenLayout: Equatable, Sendable {
     let displayID: CGDirectDisplayID
     let displayName: String
     let hasNotch: Bool
+    let cutoutKind: DisplayCutoutKind
+    let shellStyle: IslandShellStyle
     let screenFrame: CGRect
     let anchorCenterX: CGFloat
     let hardwareNotchSize: CGSize?
@@ -74,15 +94,73 @@ struct IslandScreenLayout: Equatable, Sendable {
     let dropModeTopInset: CGFloat
     let windowFrame: CGRect
 
+    var hasPhysicalCutout: Bool {
+        cutoutKind != .none
+    }
+
+    var isBezelAttachedShell: Bool {
+        shellStyle == .bezelNotch
+    }
+
+    var isFloatingDynamicIslandShell: Bool {
+        shellStyle == .dynamicIsland
+    }
+
+    /// Horizontal center gap kept clear of the physical camera cutout inside compact, peek, and header rows.
+    var centerCameraClearanceWidth: CGFloat {
+        switch cutoutKind {
+        case .bezelNotch:
+            return hardwareNotchSize?.width ?? 184
+        case .dynamicIsland:
+            return max(36, (hardwareNotchSize?.width ?? 34) + 8)
+        case .none:
+            return 0
+        }
+    }
+
+    /// Top content padding inside `ExpandedContentView` so header/cards stay clear of any physical cutout.
+    var expandedTopClearance: CGFloat {
+        switch cutoutKind {
+        case .bezelNotch:
+            let notchHeight = hardwareNotchSize?.height ?? 32
+            return max(10, notchHeight + 4 - expandedTopInset)
+        case .dynamicIsland:
+            let cutoutHeight = hardwareNotchSize?.height ?? 24
+            return max(22, cutoutHeight + 2)
+        case .none:
+            return 12
+        }
+    }
+
+    /// Top content padding inside `DropModeContentView` so drop cards stay clear of any physical cutout.
+    var dropModeTopClearance: CGFloat {
+        switch cutoutKind {
+        case .bezelNotch:
+            let notchHeight = hardwareNotchSize?.height ?? 32
+            return max(12, notchHeight + 8 - dropModeTopInset)
+        case .dynamicIsland:
+            let cutoutHeight = hardwareNotchSize?.height ?? 24
+            return max(34, cutoutHeight + 12)
+        case .none:
+            return 14
+        }
+    }
+
     /// Horizontal offset of the island anchor relative to the window's horizontal center.
     var anchorOffsetInWindow: CGFloat {
         (anchorCenterX - windowFrame.minX) - (windowFrame.width / 2.0)
     }
 
     func compactSize(hasActiveEvent: Bool) -> CGSize {
-        guard hasNotch, hasActiveEvent else { return compactSize }
+        guard hasActiveEvent else { return compactSize }
         let maxAvailable = max(compactSize.width, screenFrame.width - 48)
-        return CGSize(width: min(maxAvailable, compactSize.width + 64), height: compactSize.height)
+        if hasPhysicalCutout {
+            return CGSize(width: min(maxAvailable, compactSize.width + 64), height: compactSize.height)
+        }
+        return CGSize(
+            width: min(maxAvailable, max(compactSize.width, 184)),
+            height: max(compactSize.height, 26)
+        )
     }
 
     func size(for state: IslandPresentationState, hasActiveEvent: Bool = false) -> CGSize {
@@ -128,10 +206,10 @@ struct IslandScreenLayout: Equatable, Sendable {
     }
 
     /// Exact global screen rect for the collapsed hover sensor.
-    /// On notched displays, stays strictly inside the physical hardware notch bezel
+    /// On classic bezel-notched displays, stays strictly inside the physical hardware notch bezel
     /// so zero menu bar items to the left or right are ever covered.
     var hoverTriggerFrame: CGRect {
-        if hasNotch, let notch = hardwareNotchSize {
+        if cutoutKind == .bezelNotch, let notch = hardwareNotchSize {
             return CGRect(
                 x: anchorCenterX - (notch.width / 2.0),
                 y: screenFrame.maxY - notch.height,
@@ -147,11 +225,38 @@ struct IslandScreenLayout: Equatable, Sendable {
         )
     }
 
-    var geometryBadgeText: String {
-        if hasNotch, let notch = hardwareNotchSize {
-            return "Notch · \(Int(notch.width.rounded()))×\(Int(notch.height.rounded())) pt"
+    var geometryModeLabel: String {
+        switch (cutoutKind, shellStyle) {
+        case (.bezelNotch, .bezelNotch):
+            return "Notch"
+        case (.bezelNotch, .dynamicIsland):
+            return "Dynamic Island (Notch)"
+        case (.dynamicIsland, .dynamicIsland):
+            return "Dynamic Island · PROLED"
+        case (.dynamicIsland, .bezelNotch):
+            return "Classic Notch · PROLED"
+        case (.none, .bezelNotch):
+            return "Classic Notch"
+        case (.none, .dynamicIsland):
+            return "Dynamic Island"
         }
-        return "Pill · \(Int(screenFrame.width.rounded()))×\(Int(screenFrame.height.rounded()))"
+    }
+
+    var geometryBadgeText: String {
+        switch cutoutKind {
+        case .bezelNotch:
+            if let notch = hardwareNotchSize {
+                return "Notch · \(Int(notch.width.rounded()))×\(Int(notch.height.rounded())) pt"
+            }
+            return "Notch"
+        case .dynamicIsland:
+            if let cutout = hardwareNotchSize {
+                return "Dynamic Island · \(Int(cutout.width.rounded()))×\(Int(cutout.height.rounded())) pt"
+            }
+            return "Dynamic Island"
+        case .none:
+            return "Pill · \(Int(screenFrame.width.rounded()))×\(Int(screenFrame.height.rounded()))"
+        }
     }
 }
 
@@ -267,9 +372,107 @@ enum ScreenGeometryCalculator {
     static let notchTopFlareCompact: CGFloat = 6
     static let fallbackCompactSize = CGSize(width: 148, height: 22)
     static let fallbackCompactTopInset: CGFloat = 2
-    static let fallbackExpandedTopInset: CGFloat = 6
+    static let dynamicIslandTopInset: CGFloat = 5
+    static let fallbackExpandedTopInset: CGFloat = 5
     static let windowHorizontalPadding: CGFloat = 24
     static let windowBottomPadding: CGFloat = 34
+    static let dynamicIslandCutoutWidthThreshold: CGFloat = 130
+
+    private struct DetectedCutout {
+        let kind: DisplayCutoutKind
+        let size: CGSize?
+        let anchorCenterX: CGFloat
+        let topGap: CGFloat
+    }
+
+    private static func isPROLEDDisplayName(_ name: String) -> Bool {
+        let lowered = name.lowercased()
+        return lowered.contains("proled") || lowered.contains("oled") || lowered.contains("tandem")
+    }
+
+    private static func detectCutout(for screen: ScreenDescriptor) -> DetectedCutout {
+        if screen.safeAreaTop > 0.5 {
+            if let left = screen.auxiliaryTopLeftArea,
+               let right = screen.auxiliaryTopRightArea,
+               right.minX > left.maxX {
+                let cutoutWidth = right.minX - left.maxX
+                let anchorCenterX = (left.maxX + right.minX) / 2.0
+                let topGap = max(0, screen.frame.maxY - min(left.maxY, right.maxY))
+
+                // 2026 MacBook Pro PROLED XDR displays expose either live pixels above the camera
+                // cutout (`topGap > 0.5`) or a compact hole-punch/pill cutout (`cutoutWidth < 130`).
+                if topGap > 0.5 || cutoutWidth < dynamicIslandCutoutWidthThreshold || (screen.isBuiltIn && isPROLEDDisplayName(screen.localizedName)) {
+                    let cutoutHeight = max(20, min(screen.safeAreaTop, max(left.height, right.height)))
+                    return DetectedCutout(
+                        kind: .dynamicIsland,
+                        size: CGSize(width: cutoutWidth, height: cutoutHeight),
+                        anchorCenterX: anchorCenterX,
+                        topGap: topGap
+                    )
+                }
+
+                let notchHeight = max(24, screen.safeAreaTop)
+                return DetectedCutout(
+                    kind: .bezelNotch,
+                    size: CGSize(width: cutoutWidth, height: notchHeight),
+                    anchorCenterX: anchorCenterX,
+                    topGap: 0
+                )
+            }
+
+            if screen.isBuiltIn && isPROLEDDisplayName(screen.localizedName) {
+                let cutoutHeight = max(20, min(28, screen.safeAreaTop - 6))
+                return DetectedCutout(
+                    kind: .dynamicIsland,
+                    size: CGSize(width: 36, height: cutoutHeight),
+                    anchorCenterX: screen.frame.midX,
+                    topGap: dynamicIslandTopInset
+                )
+            }
+
+            return DetectedCutout(
+                kind: .bezelNotch,
+                size: CGSize(width: 184, height: max(24, screen.safeAreaTop)),
+                anchorCenterX: screen.frame.midX,
+                topGap: 0
+            )
+        }
+
+        if screen.isBuiltIn && isPROLEDDisplayName(screen.localizedName) {
+            return DetectedCutout(
+                kind: .dynamicIsland,
+                size: CGSize(width: 36, height: 24),
+                anchorCenterX: screen.frame.midX,
+                topGap: dynamicIslandTopInset
+            )
+        }
+
+        return DetectedCutout(
+            kind: .none,
+            size: nil,
+            anchorCenterX: screen.frame.midX,
+            topGap: 0
+        )
+    }
+
+    static func resolveShellStyle(
+        cutoutKind: DisplayCutoutKind,
+        preference: IslandStylePreference
+    ) -> IslandShellStyle {
+        switch preference {
+        case .automatic:
+            switch cutoutKind {
+            case .bezelNotch:
+                return .bezelNotch
+            case .dynamicIsland, .none:
+                return .dynamicIsland
+            }
+        case .dynamicIsland:
+            return .dynamicIsland
+        case .classicNotch:
+            return .bezelNotch
+        }
+    }
 
     static func selectScreen(
         from screens: [ScreenDescriptor],
@@ -303,12 +506,18 @@ enum ScreenGeometryCalculator {
         }
     }
 
-    static func computeLayout(for screen: ScreenDescriptor) -> IslandScreenLayout {
-        let hasNotch = screen.safeAreaTop > 0.5
+    static func computeLayout(
+        for screen: ScreenDescriptor,
+        islandStyle: IslandStylePreference = .automatic
+    ) -> IslandScreenLayout {
+        let detected = detectCutout(for: screen)
+        let cutoutKind = detected.kind
+        let hasNotch = cutoutKind != .none
+        let shellStyle = resolveShellStyle(cutoutKind: cutoutKind, preference: islandStyle)
         let maxAvailableWidth = max(240, screen.frame.width - 48)
 
-        let anchorCenterX: CGFloat
-        let hardwareNotchSize: CGSize?
+        let anchorCenterX = detected.anchorCenterX
+        let hardwareNotchSize = detected.size
         let compactSize: CGSize
         let compactTopInset: CGFloat
         let peekSize: CGSize
@@ -318,20 +527,10 @@ enum ScreenGeometryCalculator {
         let dropModeSize: CGSize
         let dropModeTopInset: CGFloat
 
-        if hasNotch {
-            let notchWidth: CGFloat
-            if let left = screen.auxiliaryTopLeftArea,
-               let right = screen.auxiliaryTopRightArea,
-               right.minX > left.maxX {
-                notchWidth = right.minX - left.maxX
-                anchorCenterX = (left.maxX + right.minX) / 2.0
-            } else {
-                notchWidth = 184
-                anchorCenterX = screen.frame.midX
-            }
-
-            let notchHeight = max(24, screen.safeAreaTop)
-            hardwareNotchSize = CGSize(width: notchWidth, height: notchHeight)
+        switch (cutoutKind, shellStyle) {
+        case (.bezelNotch, .bezelNotch):
+            let notchWidth = hardwareNotchSize?.width ?? 184
+            let notchHeight = hardwareNotchSize?.height ?? max(24, screen.safeAreaTop)
 
             // Include top concave flares on both sides so the main body covers the hardware notch cleanly.
             let compactWidth = min(maxAvailableWidth, notchWidth + (notchTopFlareCompact * 2))
@@ -350,9 +549,68 @@ enum ScreenGeometryCalculator {
 
             dropModeSize = CGSize(width: expandedWidth, height: 184)
             dropModeTopInset = 0
-        } else {
-            anchorCenterX = screen.frame.midX
-            hardwareNotchSize = nil
+
+        case (.bezelNotch, .dynamicIsland):
+            let notchWidth = hardwareNotchSize?.width ?? 184
+            let notchHeight = hardwareNotchSize?.height ?? max(24, screen.safeAreaTop)
+
+            let compactWidth = min(maxAvailableWidth, notchWidth + 24)
+            compactSize = CGSize(width: compactWidth, height: max(26, notchHeight - 4))
+            compactTopInset = 4
+
+            let peekWidth = min(maxAvailableWidth, max(notchWidth + 348, 548))
+            peekSize = CGSize(width: peekWidth, height: max(30, notchHeight))
+            peekTopInset = 2
+
+            let expandedWidth = min(maxAvailableWidth, 404)
+            expandedSize = CGSize(width: expandedWidth, height: 208)
+            expandedTopInset = dynamicIslandTopInset
+
+            dropModeSize = CGSize(width: expandedWidth, height: 190)
+            dropModeTopInset = dynamicIslandTopInset
+
+        case (.dynamicIsland, .dynamicIsland):
+            let cutoutWidth = hardwareNotchSize?.width ?? 34
+            let cutoutHeight = hardwareNotchSize?.height ?? 24
+            let floatingInset = max(dynamicIslandTopInset, detected.topGap)
+            let compactHeight = max(28, min(32, cutoutHeight + 4))
+
+            let compactWidth = min(maxAvailableWidth, max(128, cutoutWidth + 76))
+            compactSize = CGSize(width: compactWidth, height: compactHeight)
+            compactTopInset = floatingInset
+
+            let peekWidth = min(maxAvailableWidth, max(368, cutoutWidth + 360))
+            peekSize = CGSize(width: peekWidth, height: max(34, compactHeight + 4))
+            peekTopInset = floatingInset
+
+            let expandedWidth = min(maxAvailableWidth, 404)
+            expandedSize = CGSize(width: expandedWidth, height: 208)
+            expandedTopInset = floatingInset
+
+            dropModeSize = CGSize(width: expandedWidth, height: 192)
+            dropModeTopInset = floatingInset
+
+        case (.dynamicIsland, .bezelNotch):
+            let cutoutWidth = hardwareNotchSize?.width ?? 34
+            let cutoutHeight = hardwareNotchSize?.height ?? 24
+            let bezelHeight = max(28, max(screen.safeAreaTop, cutoutHeight + 4))
+
+            let compactWidth = min(maxAvailableWidth, max(128, cutoutWidth + 56))
+            compactSize = CGSize(width: compactWidth, height: bezelHeight)
+            compactTopInset = 0
+
+            let peekWidth = min(maxAvailableWidth, max(420, cutoutWidth + 340))
+            peekSize = CGSize(width: peekWidth, height: max(32, bezelHeight))
+            peekTopInset = 0
+
+            let expandedWidth = min(maxAvailableWidth, 404)
+            expandedSize = CGSize(width: expandedWidth, height: 204)
+            expandedTopInset = 0
+
+            dropModeSize = CGSize(width: expandedWidth, height: 184)
+            dropModeTopInset = 0
+
+        case (.none, .dynamicIsland):
             compactSize = fallbackCompactSize
             compactTopInset = fallbackCompactTopInset
 
@@ -360,12 +618,27 @@ enum ScreenGeometryCalculator {
             peekSize = CGSize(width: peekWidth, height: 42)
             peekTopInset = fallbackExpandedTopInset
 
-            let expandedWidth = min(maxAvailableWidth, 388)
-            expandedSize = CGSize(width: expandedWidth, height: 186)
+            let expandedWidth = min(maxAvailableWidth, 404)
+            expandedSize = CGSize(width: expandedWidth, height: 192)
             expandedTopInset = fallbackExpandedTopInset
 
-            dropModeSize = CGSize(width: expandedWidth, height: 168)
+            dropModeSize = CGSize(width: expandedWidth, height: 174)
             dropModeTopInset = fallbackExpandedTopInset
+
+        case (.none, .bezelNotch):
+            compactSize = CGSize(width: 164, height: 26)
+            compactTopInset = 0
+
+            let peekWidth = min(maxAvailableWidth, 404)
+            peekSize = CGSize(width: peekWidth, height: 34)
+            peekTopInset = 0
+
+            let expandedWidth = min(maxAvailableWidth, 404)
+            expandedSize = CGSize(width: expandedWidth, height: 192)
+            expandedTopInset = 0
+
+            dropModeSize = CGSize(width: expandedWidth, height: 174)
+            dropModeTopInset = 0
         }
 
         let maxIslandWidth = max(max(expandedSize.width, peekSize.width), dropModeSize.width)
@@ -385,6 +658,8 @@ enum ScreenGeometryCalculator {
             displayID: screen.displayID,
             displayName: screen.localizedName,
             hasNotch: hasNotch,
+            cutoutKind: cutoutKind,
+            shellStyle: shellStyle,
             screenFrame: screen.frame,
             anchorCenterX: anchorCenterX,
             hardwareNotchSize: hardwareNotchSize,
@@ -401,7 +676,7 @@ enum ScreenGeometryCalculator {
     }
 
     /// Computes a content-length-aware horizontal peek size bounded cleanly inside `layout.peekSize`.
-    /// Short titles expand only slightly past the notch; longer titles widen smoothly up to the cap.
+    /// Short titles expand only slightly past the camera cutout; longer titles widen smoothly up to the cap.
     static func contentAwarePeekSize(
         for layout: IslandScreenLayout,
         primaryText: String,
@@ -412,31 +687,33 @@ enum ScreenGeometryCalculator {
         let maxWidth = layout.peekSize.width
         let height = layout.peekSize.height
 
-        if layout.hasNotch {
-            let notchWidth = layout.hardwareNotchSize?.width ?? 184
-            let maxWing = max(86, (maxWidth - notchWidth) / 2.0)
-            let minWing = min(86, maxWing)
+        if layout.hasPhysicalCutout {
+            let centerGap = layout.centerCameraClearanceWidth
+            let defaultMinWing: CGFloat = layout.cutoutKind == .dynamicIsland ? 74 : 86
+            let maxWing = max(defaultMinWing, (maxWidth - centerGap) / 2.0)
+            let minWing = min(defaultMinWing, maxWing)
 
             let primaryWidth = measureTextWidth(primaryText, fontSize: 11.5, weight: .semibold)
             let leadingIconWidth: CGFloat = hasArtwork ? 18 : 14
-            // 18 outer padding + icon + 7 gap + text + 8 inner notch clearance
-            let leftWingNeeded = 33 + leadingIconWidth + primaryWidth
+            let edgePad: CGFloat = layout.cutoutKind == .dynamicIsland ? 14 : 18
+            // edge padding + icon + 7 gap + text + 8 inner cutout clearance
+            let leftWingNeeded = edgePad + 15 + leadingIconWidth + primaryWidth
 
             let rightWingNeeded: CGFloat
             if isVolumePeek {
-                // 8 inner gap + 56 level bar + 7 gap + 34 monospaced % + 18 outer padding
-                rightWingNeeded = 123
+                // 8 inner gap + 56 level bar + 7 gap + 34 monospaced % + edge padding
+                rightWingNeeded = edgePad + 105
             } else if let secondary = secondaryText, !secondary.isEmpty {
                 let secondaryWidth = measureTextWidth(secondary, fontSize: 11.5, weight: .medium)
-                // 8 inner gap + text + 7 gap + 6 dot + 18 outer padding
-                rightWingNeeded = 39 + secondaryWidth
+                // 8 inner gap + text + 7 gap + 6 dot + edge padding
+                rightWingNeeded = edgePad + 21 + secondaryWidth
             } else {
-                // 8 inner gap + 6 dot + 18 outer padding
-                rightWingNeeded = 32
+                // 8 inner gap + 6 dot + edge padding
+                rightWingNeeded = edgePad + 14
             }
 
             let wing = ceil(min(max(max(leftWingNeeded, rightWingNeeded), minWing), maxWing))
-            let totalWidth = min(maxWidth, notchWidth + (wing * 2))
+            let totalWidth = min(maxWidth, centerGap + (wing * 2))
             return CGSize(width: totalWidth, height: height)
         } else {
             let minWidth = min(216, maxWidth)
@@ -673,11 +950,14 @@ final class ScreenGeometryMonitor {
             return
         }
 
-        let layout = ScreenGeometryCalculator.computeLayout(for: selected)
+        let layout = ScreenGeometryCalculator.computeLayout(
+            for: selected,
+            islandStyle: settings.islandStylePreference
+        )
         if layout != lastLayout {
             lastLayout = layout
             PerchLog.geometry.info(
-                "Updated layout (\(reason, privacy: .public)): \(layout.displayName, privacy: .public), notch=\(layout.hasNotch, privacy: .public)"
+                "Updated layout (\(reason, privacy: .public)): \(layout.displayName, privacy: .public), cutout=\(layout.cutoutKind.rawValue, privacy: .public), shell=\(layout.shellStyle.rawValue, privacy: .public)"
             )
             callbacks.onLayoutChanged(layout)
         }

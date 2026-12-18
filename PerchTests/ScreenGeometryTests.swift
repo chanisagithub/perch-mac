@@ -33,6 +33,9 @@ final class ScreenGeometryTests: XCTestCase {
         let layout = ScreenGeometryCalculator.computeLayout(for: notchedBuiltIn)
 
         XCTAssertTrue(layout.hasNotch)
+        XCTAssertEqual(layout.cutoutKind, .bezelNotch)
+        XCTAssertEqual(layout.shellStyle, .bezelNotch)
+        XCTAssertTrue(layout.isBezelAttachedShell)
         XCTAssertEqual(layout.hardwareNotchSize, CGSize(width: 184, height: 32))
         XCTAssertEqual(layout.anchorCenterX, 756, accuracy: 0.01)
         XCTAssertEqual(layout.compactTopInset, 0)
@@ -66,6 +69,9 @@ final class ScreenGeometryTests: XCTestCase {
         let layout = ScreenGeometryCalculator.computeLayout(for: externalNotchless)
 
         XCTAssertFalse(layout.hasNotch)
+        XCTAssertEqual(layout.cutoutKind, .none)
+        XCTAssertEqual(layout.shellStyle, .dynamicIsland)
+        XCTAssertTrue(layout.isFloatingDynamicIslandShell)
         XCTAssertNil(layout.hardwareNotchSize)
         XCTAssertEqual(layout.anchorCenterX, externalNotchless.frame.midX, accuracy: 0.01)
         XCTAssertGreaterThan(layout.compactTopInset, 0)
@@ -376,5 +382,110 @@ final class ScreenGeometryTests: XCTestCase {
                 managedDisplays: singleSpaceDisplays
             )
         )
+    }
+
+    func testProledXDR2026HolePunchAndFloatingCutoutDisplaysAdaptAutomatically() {
+        // 1. 2026 MacBook Pro PROLED XDR with compact hole-punch camera cutout (36 pt wide)
+        //    and live display pixels above the cutout (topGap = 6 pt).
+        let proledWithTopGap = ScreenDescriptor(
+            displayID: 10,
+            localizedName: "Built-in PROLED XDR Display",
+            frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1512, height: 944),
+            safeAreaTop: 38,
+            auxiliaryTopLeftArea: CGRect(x: 0, y: 944, width: 738, height: 32),
+            auxiliaryTopRightArea: CGRect(x: 774, y: 944, width: 738, height: 32),
+            isBuiltIn: true,
+            isPrimary: true,
+            backingScaleFactor: 2.0
+        )
+
+        let gapLayout = ScreenGeometryCalculator.computeLayout(for: proledWithTopGap)
+        XCTAssertTrue(gapLayout.hasPhysicalCutout)
+        XCTAssertEqual(gapLayout.cutoutKind, .dynamicIsland)
+        XCTAssertEqual(gapLayout.shellStyle, .dynamicIsland)
+        XCTAssertTrue(gapLayout.isFloatingDynamicIslandShell)
+        XCTAssertFalse(gapLayout.isBezelAttachedShell)
+        XCTAssertEqual(gapLayout.anchorCenterX, 756, accuracy: 0.01)
+        XCTAssertEqual(gapLayout.compactTopInset, 6, accuracy: 0.01)
+        XCTAssertEqual(gapLayout.expandedTopInset, 6, accuracy: 0.01)
+        XCTAssertGreaterThan(gapLayout.compactSize(hasActiveEvent: true).width, gapLayout.compactSize.width)
+        XCTAssertGreaterThanOrEqual(gapLayout.centerCameraClearanceWidth, 36)
+        XCTAssertGreaterThanOrEqual(gapLayout.expandedTopClearance, 22)
+
+        // Content-aware peek wraps symmetrically around the compact camera cutout without widening to 184 pt.
+        let shortPeek = ScreenGeometryCalculator.contentAwarePeekSize(
+            for: gapLayout,
+            primaryText: "Halo",
+            secondaryText: "SZA",
+            hasArtwork: true,
+            isVolumePeek: false
+        )
+        XCTAssertLessThan(shortPeek.width, 320)
+        XCTAssertEqual(shortPeek.height, gapLayout.peekSize.height)
+
+        // 2. 2026 MacBook Pro with narrow hole-punch cutout flush in safeAreaTop (no topGap reported in aux areas).
+        let proledFlushSafeArea = ScreenDescriptor(
+            displayID: 11,
+            localizedName: "Built-in Retina Display",
+            frame: CGRect(x: 0, y: 0, width: 1728, height: 1117),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1728, height: 1081),
+            safeAreaTop: 36,
+            auxiliaryTopLeftArea: CGRect(x: 0, y: 1081, width: 842, height: 36),
+            auxiliaryTopRightArea: CGRect(x: 886, y: 1081, width: 842, height: 36),
+            isBuiltIn: true,
+            isPrimary: true,
+            backingScaleFactor: 2.0
+        )
+
+        let flushLayout = ScreenGeometryCalculator.computeLayout(for: proledFlushSafeArea)
+        XCTAssertEqual(flushLayout.cutoutKind, .dynamicIsland)
+        XCTAssertEqual(flushLayout.shellStyle, .dynamicIsland)
+        XCTAssertEqual(flushLayout.hardwareNotchSize?.width ?? 0, 44, accuracy: 0.01)
+        XCTAssertEqual(flushLayout.compactTopInset, ScreenGeometryCalculator.dynamicIslandTopInset, accuracy: 0.01)
+        XCTAssertEqual(flushLayout.expandedTopInset, ScreenGeometryCalculator.dynamicIslandTopInset, accuracy: 0.01)
+
+        // Full-screen detection still suppresses Perch on PROLED XDR displays (below safeAreaTop and full-bleed).
+        XCTAssertTrue(
+            ScreenGeometryCalculator.isScreenInFullScreen(
+                screen: proledWithTopGap,
+                primaryScreenHeight: proledWithTopGap.frame.height,
+                windows: [
+                    OnScreenWindowInfo(ownerPID: 200, ownerName: "IINA", layer: 0, alpha: 1.0, bounds: CGRect(x: 0, y: 38, width: 1512, height: 944)),
+                ],
+                ownPID: 9999
+            )
+        )
+    }
+
+    func testIslandStylePreferenceOverridesShellGeometrySafely() {
+        // Forcing Dynamic Island style on a classic 2021-2025 notched MacBook keeps physical cutout clearance
+        // and keeps collapsed hover trigger strictly inside the hardware notch.
+        let forcedIslandOnNotch = ScreenGeometryCalculator.computeLayout(
+            for: notchedBuiltIn,
+            islandStyle: .dynamicIsland
+        )
+        XCTAssertEqual(forcedIslandOnNotch.cutoutKind, .bezelNotch)
+        XCTAssertEqual(forcedIslandOnNotch.shellStyle, .dynamicIsland)
+        XCTAssertTrue(forcedIslandOnNotch.isFloatingDynamicIslandShell)
+        XCTAssertEqual(forcedIslandOnNotch.expandedTopInset, ScreenGeometryCalculator.dynamicIslandTopInset, accuracy: 0.01)
+        XCTAssertGreaterThanOrEqual(
+            forcedIslandOnNotch.expandedTopInset + forcedIslandOnNotch.expandedTopClearance,
+            32
+        )
+        XCTAssertEqual(forcedIslandOnNotch.hoverTriggerFrame.width, 184, accuracy: 0.01)
+        XCTAssertFalse(forcedIslandOnNotch.hoverTriggerFrame.intersects(notchedBuiltIn.auxiliaryTopLeftArea!))
+        XCTAssertFalse(forcedIslandOnNotch.hoverTriggerFrame.intersects(notchedBuiltIn.auxiliaryTopRightArea!))
+
+        // Forcing Classic Notch on a notchless display attaches flush to top bezel (topInset = 0).
+        let forcedNotchOnExternal = ScreenGeometryCalculator.computeLayout(
+            for: externalNotchless,
+            islandStyle: .classicNotch
+        )
+        XCTAssertEqual(forcedNotchOnExternal.cutoutKind, .none)
+        XCTAssertEqual(forcedNotchOnExternal.shellStyle, .bezelNotch)
+        XCTAssertTrue(forcedNotchOnExternal.isBezelAttachedShell)
+        XCTAssertEqual(forcedNotchOnExternal.compactTopInset, 0)
+        XCTAssertEqual(forcedNotchOnExternal.expandedTopInset, 0)
     }
 }

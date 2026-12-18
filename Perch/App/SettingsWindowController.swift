@@ -33,6 +33,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         var onRecheckNotificationPermission: @MainActor () -> Void
         var onSendViaAirDrop: @MainActor () -> Void
         var onClearShelf: @MainActor () -> Void
+        var onOpenOnboarding: @MainActor () -> Void
         var onRunMediaSelfTest: @MainActor () async -> Bool
     }
 
@@ -60,6 +61,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             onRecheckNotificationPermission: callbacks.onRecheckNotificationPermission,
             onSendViaAirDrop: callbacks.onSendViaAirDrop,
             onClearShelf: callbacks.onClearShelf,
+            onOpenOnboarding: callbacks.onOpenOnboarding,
             onRunMediaSelfTest: callbacks.onRunMediaSelfTest
         )
 
