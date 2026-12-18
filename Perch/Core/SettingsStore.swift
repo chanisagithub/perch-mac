@@ -24,6 +24,37 @@ enum DisplayPreference: String, CaseIterable, Identifiable, Sendable, UserDefaul
     }
 }
 
+/// Visual and geometric style for the island shell.
+enum IslandStylePreference: String, CaseIterable, Identifiable, Sendable, UserDefaultsStorable {
+    case automatic
+    case dynamicIsland
+    case classicNotch
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .automatic:
+            return "Automatic (Adapt to display)"
+        case .dynamicIsland:
+            return "Dynamic Island (2026 PROLED XDR)"
+        case .classicNotch:
+            return "Classic Notch (Bezel-Attached)"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .automatic:
+            return "Adapts automatically: bezel notch on 2021–2025 MacBooks, floating Dynamic Island on 2026+ PROLED XDR MacBooks and external displays."
+        case .dynamicIsland:
+            return "Uses the floating 4-corner rounded OLED-black Dynamic Island pill from the 2026 MacBook Pro PROLED XDR."
+        case .classicNotch:
+            return "Uses the top-bezel-attached notch silhouette with concave side flares."
+        }
+    }
+}
+
 extension TemperatureUnit: UserDefaultsStorable {}
 extension NotificationGlowScope: UserDefaultsStorable {}
 extension NotificationGlowStyle: UserDefaultsStorable {}
@@ -65,6 +96,10 @@ final class SettingsStore: UserDefaultsSettingsHost {
     var alwaysReduceMotion: Bool
 
     // MARK: - Appearance
+
+    /// Selects between hardware-adaptive layout, 2026 PROLED XDR floating Dynamic Island, or classic bezel notch.
+    @ObservationIgnored @StoredSetting("perch.appearance.islandStyle", default: .automatic)
+    var islandStylePreference: IslandStylePreference
 
     /// Adapts island accent colors and header icon to the active app (e.g. Spotify green + icon).
     @ObservationIgnored @StoredSetting("perch.appearance.matchActiveApp", default: true)

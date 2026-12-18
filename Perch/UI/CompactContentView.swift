@@ -24,7 +24,7 @@ struct CompactContentView: View {
     }
 
     var body: some View {
-        if layout.hasNotch {
+        if layout.hasPhysicalCutout {
             notchedCompactBody
         } else {
             notchlessCompactBody
@@ -34,17 +34,17 @@ struct CompactContentView: View {
     @ViewBuilder
     private var notchedCompactBody: some View {
         if let activeEvent {
-            // Wings flank the physical camera notch so status remains visible without moving the window.
+            // Wings flank the physical camera cutout so status remains visible without moving the window.
             HStack(spacing: 0) {
                 notchedLeftWing(for: activeEvent)
                     .frame(width: 24)
-                    .padding(.leading, 10)
+                    .padding(.leading, layout.cutoutKind == .dynamicIsland ? 8 : 10)
 
-                Spacer(minLength: layout.hardwareNotchSize?.width ?? 180)
+                Spacer(minLength: layout.centerCameraClearanceWidth)
 
                 notchedRightWing(for: activeEvent)
                     .frame(width: 24)
-                    .padding(.trailing, 10)
+                    .padding(.trailing, layout.cutoutKind == .dynamicIsland ? 8 : 10)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .transition(

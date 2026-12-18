@@ -35,8 +35,9 @@ struct PeekContentView: View {
     var body: some View {
         let accent = resolvedAccentColor()
 
-        if layout.hasNotch {
-            // Flank the physical notch cleanly with ample horizontal wings so title & artist
+        if layout.hasPhysicalCutout {
+            let horizontalPadding: CGFloat = layout.cutoutKind == .dynamicIsland ? 14 : 18
+            // Flank the physical camera cutout cleanly with horizontal wings so title & artist
             // are clearly readable without clipping behind the camera housing.
             HStack(spacing: 6) {
                 HStack(spacing: 7) {
@@ -65,10 +66,10 @@ struct PeekContentView: View {
                         .truncationMode(.tail)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 18)
+                .padding(.leading, horizontalPadding)
 
                 Color.clear
-                    .frame(width: max(0, layout.hardwareNotchSize?.width ?? 184))
+                    .frame(width: max(0, layout.centerCameraClearanceWidth))
 
                 HStack(spacing: 7) {
                     if isVolumePeek, let vol = volume {
@@ -130,7 +131,7 @@ struct PeekContentView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.trailing, 18)
+                .padding(.trailing, horizontalPadding)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {

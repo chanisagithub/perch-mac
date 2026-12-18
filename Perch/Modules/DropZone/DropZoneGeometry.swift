@@ -18,9 +18,9 @@ enum DropZoneGeometry {
         let width: CGFloat
         let height: CGFloat
 
-        if layout.hasNotch, let notch = layout.hardwareNotchSize {
+        if layout.hasPhysicalCutout, let notch = layout.hardwareNotchSize {
             width = min(maxAllowedWidth, max(notch.width + notchedWidthMargin, minimumActivationWidth))
-            height = notch.height + notchedVerticalReachBelowNotch
+            height = layout.dropModeTopInset + notch.height + notchedVerticalReachBelowNotch
         } else {
             width = min(maxAllowedWidth, minimumActivationWidth)
             height = layout.compactTopInset + layout.compactSize.height + notchlessVerticalReachBelowPill
@@ -85,10 +85,8 @@ enum DropZoneGeometry {
         let islandRect = activeDropIslandScreenRect(for: layout)
         guard !islandRect.isEmpty else { return layout.hoverTriggerFrame }
 
-        let topClearance: CGFloat = layout.hasNotch
-            ? max(12, (layout.hardwareNotchSize?.height ?? 32) + 8)
-            : 14
-        let horizontalInset: CGFloat = layout.hasNotch ? 22 : 16
+        let topClearance = layout.dropModeTopClearance
+        let horizontalInset: CGFloat = layout.cutoutKind == .bezelNotch ? 22 : 18
         let bottomInset: CGFloat = 14
         let gap: CGFloat = 10
 
@@ -116,8 +114,8 @@ enum DropZoneGeometry {
     static func airDropAnchorFrame(for layout: IslandScreenLayout) -> CGRect {
         let width: CGFloat = min(440, max(320, layout.screenFrame.width - 48))
         let height: CGFloat = min(300, max(260, layout.screenFrame.height - 96))
-        let topClearance: CGFloat = layout.hasNotch
-            ? max(32, layout.hardwareNotchSize?.height ?? 32) + 18
+        let topClearance: CGFloat = layout.hasPhysicalCutout
+            ? max(32, layout.hardwareNotchSize?.height ?? 32) + layout.dropModeTopInset + 18
             : layout.compactTopInset + layout.compactSize.height + 26
 
         let desiredMinX = layout.anchorCenterX - (width / 2.0)

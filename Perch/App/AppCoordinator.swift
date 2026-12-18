@@ -22,6 +22,7 @@ final class AppCoordinator: NSObject {
     private var systemReduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     private var systemReduceTransparency: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
     private var lastDisplayPreference: DisplayPreference
+    private var lastIslandStylePreference: IslandStylePreference
     private var lastHideInFullScreenOnNotchless: Bool
     private var moduleConfigTracker: AppModuleRegistry.ConfigChangeTracker
     private var lastPresentation: IslandPresentationState = .compact
@@ -46,6 +47,7 @@ final class AppCoordinator: NSObject {
         let store = SettingsStore()
         self.settings = store
         self.lastDisplayPreference = store.displayPreference
+        self.lastIslandStylePreference = store.islandStylePreference
         self.lastHideInFullScreenOnNotchless = store.hideInFullScreenOnNotchless
         self.moduleConfigTracker = AppModuleRegistry.ConfigChangeTracker(settings: store)
 
@@ -570,9 +572,11 @@ final class AppCoordinator: NSObject {
 
         let displayChanged =
             settings.displayPreference != lastDisplayPreference ||
+            settings.islandStylePreference != lastIslandStylePreference ||
             settings.hideInFullScreenOnNotchless != lastHideInFullScreenOnNotchless
         if displayChanged {
             lastDisplayPreference = settings.displayPreference
+            lastIslandStylePreference = settings.islandStylePreference
             lastHideInFullScreenOnNotchless = settings.hideInFullScreenOnNotchless
             windowController.setAllowedInFullScreen(!settings.hideInFullScreenOnNotchless)
             geometryMonitor.refreshDisplayState(reason: "settingsChanged")
@@ -619,8 +623,7 @@ final class AppCoordinator: NSObject {
         guard let layout = viewModel.layout else {
             return "Perch · No Display"
         }
-        let mode = layout.hasNotch ? "Notch" : "Pill"
-        return "Perch · \(layout.displayName) (\(mode))"
+        return "Perch · \(layout.displayName) (\(layout.geometryModeLabel))"
     }
 
     func openSettings() {

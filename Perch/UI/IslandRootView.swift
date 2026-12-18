@@ -32,7 +32,7 @@ struct IslandRootView: View {
         let topInset = layout.topInset(for: presentation)
         let isHidden = presentation == .hidden
         let hasNotificationGlow = model.hasActiveNotificationGlow
-        let hideVisualIdlePill = !layout.hasNotch && presentation == .compact && !hasActiveEvent && !hasNotificationGlow && !model.showIdlePillOnNotchless
+        let hideVisualIdlePill = !layout.hasPhysicalCutout && presentation == .compact && !hasActiveEvent && !hasNotificationGlow && !model.showIdlePillOnNotchless
 
         ZStack(alignment: .top) {
             Color.clear
@@ -41,6 +41,7 @@ struct IslandRootView: View {
                 islandSurface(
                     layout: layout,
                     presentation: presentation,
+                    surfaceSize: targetSize,
                     hasActiveEvent: hasActiveEvent,
                     hideVisualIdlePill: hideVisualIdlePill
                 )
@@ -68,6 +69,7 @@ struct IslandRootView: View {
     private func islandSurface(
         layout: IslandScreenLayout,
         presentation: IslandPresentationState,
+        surfaceSize: CGSize,
         hasActiveEvent: Bool,
         hideVisualIdlePill: Bool
     ) -> some View {
@@ -132,7 +134,7 @@ struct IslandRootView: View {
             ? (dropHoverAccent?.opacity(0.45) ?? (model.activeAppPalette != .perchDefault ? model.activeAppPalette.subtleIslandRim : (notificationAccent?.opacity(0.24) ?? IslandTheme.rimStroke)))
             : IslandTheme.rimStroke
 
-        if layout.hasNotch {
+        if layout.isBezelAttachedShell {
             let flare: CGFloat = isLargeShell ? 14 : (presentation == .peek ? 10 : ScreenGeometryCalculator.notchTopFlareCompact)
             let radius: CGFloat = isLargeShell ? 24 : (presentation == .peek ? 11 : 10)
             let shape = NotchMergedShape(topFlare: flare, bottomRadius: radius)
@@ -251,67 +253,57 @@ struct IslandRootView: View {
                 }
             }
         } else {
-            let radius: CGFloat = isLargeShell ? 24 : (presentation == .peek ? 18 : 11)
+            let capsuleRadius = max(11, surfaceSize.height / 2.0)
+            let radius: CGFloat = isLargeShell ? 28 : capsuleRadius
             let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-            let isGlassActive = usesGlass && !hideVisualIdlePill && (presentation != .compact || hasActiveEvent)
-            let shellGlass: Glass = isGlassActive
-                ? (presentation == .compact ? .clear.tint(IslandTheme.glassShellTint) : .regular.tint(IslandTheme.glassShellTint))
-                : .identity
+            let hideClassicNotchIdleBorder = layout.cutoutKind == .bezelNotch && presentation == .compact && !hasActiveEvent
+            let showBorderAndShadow = !hideVisualIdlePill && !hideClassicNotchIdleBorder
+            let showBottomAccentWash = (customAccent != nil) && isLargeShell && (usesGlass || dropHoverAccent != nil)
 
-            // Single unified view identity across all notchless states for butter-smooth spring morphs.
+            // Single unified view identity across all 2026 PROLED XDR / floating Dynamic Island states.
+            // Uses true OLED-black base so any embedded camera cutout blends seamlessly into the island.
             ZStack {
-                (hideVisualIdlePill ? Color.black : IslandTheme.surfaceObsidian)
-                    .opacity(isGlassActive ? 0.0 : 1.0)
+                IslandTheme.surfaceNotchBlack
 
-                // Dark top-to-smoked-glass vertical blend + full-width bottom-only app glow.
-                LinearGradient(
-                    stops: [
-                        .init(color: Color.black.opacity(0.88), location: 0.0),
-                        .init(color: Color.black.opacity(0.42), location: 0.55),
-                        .init(color: Color.black.opacity(0.14), location: 1.0),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .opacity(isGlassActive ? 1.0 : 0.0)
-
-                LinearGradient(
-                    stops: [
-                        .init(color: (customAccent ?? .clear).opacity(presentation == .compact ? 0.20 : 0.26), location: 0.0),
-                        .init(color: (customAccent ?? .clear).opacity(0.09), location: 0.30),
-                        .init(color: Color.clear, location: 0.58),
-                        .init(color: Color.clear, location: 1.0),
-                    ],
-                    startPoint: .bottom,
-                    endPoint: .top
-                )
-                .opacity((isGlassActive && customAccent != nil) ? 1.0 : 0.0)
+                if showBottomAccentWash, let customAccent {
+                    LinearGradient(
+                        stops: [
+                            .init(color: customAccent.opacity(dropHoverAccent != nil ? 0.22 : 0.14), location: 0.0),
+                            .init(color: customAccent.opacity(0.05), location: 0.26),
+                            .init(color: Color.clear, location: 0.54),
+                            .init(color: Color.clear, location: 1.0),
+                        ],
+                        startPoint: .bottom,
+                        endPoint: .top
+                    )
+                }
 
                 content
             }
             .clipShape(shape)
-            .glassEffect(shellGlass, in: shape)
             .overlay {
                 shape.strokeBorder(
                     usesGlass
                         ? AnyShapeStyle(
-                            IslandTheme.notchBottomRimGradient(
-                                accent: isGlassActive ? customAccent : nil,
-                                bottomOpacity: isGlassActive ? 0.34 : 0.20
+                            IslandTheme.specularRimGradient(
+                                accent: isLargeShell ? customAccent : nil,
+                                topOpacity: isLargeShell ? 0.16 : 0.13,
+                                bottomOpacity: isLargeShell ? 0.09 : 0.07
                             )
                         )
                         : AnyShapeStyle(matteRimColor),
-                    lineWidth: isGlassActive ? 0.85 : 0.7
+                    lineWidth: isLargeShell ? 0.75 : 0.65
                 )
-                .opacity(hideVisualIdlePill ? 0.0 : 1.0)
+                .opacity(showBorderAndShadow ? 1.0 : 0.0)
+                .allowsHitTesting(false)
             }
             .shadow(
-                color: hideVisualIdlePill
-                    ? .clear
-                    : Color.black.opacity(isLargeShell ? 0.45 : (isGlassActive ? 0.28 : 0.25)),
-                radius: isLargeShell ? (isGlassActive ? 20 : 18) : (isGlassActive ? 8 : 6),
+                color: showBorderAndShadow
+                    ? Color.black.opacity(isLargeShell ? 0.52 : (presentation == .peek ? 0.36 : 0.30))
+                    : .clear,
+                radius: isLargeShell ? 24 : (presentation == .peek ? 12 : 8),
                 x: 0,
-                y: isLargeShell ? (isGlassActive ? 9 : 8) : (isGlassActive ? 3 : 2)
+                y: isLargeShell ? 10 : (presentation == .peek ? 5 : 3)
             )
             .background {
                 if let glow = model.notificationGlow, !glow.isEmpty {

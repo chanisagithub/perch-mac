@@ -72,6 +72,16 @@ struct SettingsView: View {
 
             Form {
                 Section("Appearance") {
+                    Picker("Notch style", selection: $settings.islandStylePreference) {
+                        ForEach(IslandStylePreference.allCases) { style in
+                            Text(style.title).tag(style)
+                        }
+                    }
+
+                    Text(settings.islandStylePreference.subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
                     Toggle("Liquid Glass appearance", isOn: $settings.enableLiquidGlass)
                         .help("Applies native macOS Liquid Glass & frosted glassmorphism across the island and Settings. Automatically respects macOS Reduce transparency.")
 
@@ -454,8 +464,7 @@ struct SettingsView: View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         let displaySubtitle: String = {
             guard let layout = viewModel.layout else { return "No active display" }
-            let mode = layout.hasNotch ? "Notch" : "Floating Pill"
-            return "\(layout.displayName) · \(mode)"
+            return "\(layout.displayName) · \(layout.geometryModeLabel)"
         }()
 
         GlassEffectContainer(spacing: 10) {

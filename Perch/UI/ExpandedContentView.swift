@@ -16,8 +16,8 @@ struct ExpandedContentView: View {
             headerRow
             mainBody
         }
-        .padding(.top, layout.hasNotch ? max(10, (layout.hardwareNotchSize?.height ?? 32) + 4) : 12)
-        .padding(.horizontal, layout.hasNotch ? 22 : 16)
+        .padding(.top, layout.expandedTopClearance)
+        .padding(.horizontal, layout.cutoutKind == .bezelNotch ? 22 : 18)
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
